@@ -52,22 +52,27 @@ it('lists only the current user frames with their artwork counts', function () {
     $this->get(route('frame.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Index', false)
-            ->has('frames', 1)
-            ->where('frames.0', ['id' => $mine->id, 'name' => 'Office', 'is_active' => true, 'artworks_count' => 2]));
+            ->component('frames/Index', false)
+            ->has('collection.data', 1)
+            ->where('collection.data.0.id', $mine->id)
+            ->where('collection.data.0.name', 'Office')
+            ->where('collection.data.0.artworks_count', 2)
+            ->where('collection.meta.total', 1));
 });
 
-it('shows the create form with every configured source to choose from', function () {
+it('shows the create form with every configured source to choose from and all of them checked', function () {
     $this->get(route('frame.create'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Edit', false)
-            ->where('frame', null)
-            ->where('kioskUrl', null)
-            ->where('sources', [
-                ['value' => 'aic', 'label' => 'Art Institute of Chicago'],
-                ['value' => 'met', 'label' => 'The Metropolitan Museum of Art'],
-                ['value' => 'cleveland', 'label' => 'Cleveland Museum of Art'],
+            ->component('frames/Create', false)
+            ->where('resource.data.id', null)
+            ->where('resource.data.sources', ['aic', 'met', 'cleveland'])
+            ->where('resource.data.interval_seconds', 60)
+            ->where('resource.data.is_active', true)
+            ->where('sources.data', [
+                ['label' => 'Art Institute of Chicago', 'value' => 'aic'],
+                ['label' => 'The Metropolitan Museum of Art', 'value' => 'met'],
+                ['label' => 'Cleveland Museum of Art', 'value' => 'cleveland'],
             ]));
 });
 
@@ -83,8 +88,8 @@ it('creates a frame owned by the user and shows the kiosk URL exactly once', fun
     $kioskUrl = null;
     $this->get(route('frame.edit', ['frame' => $frame]))
         ->assertInertia(function (Assert $page) use (&$kioskUrl) {
-            $page->whereType('kioskUrl', 'string');
-            $kioskUrl = $page->toArray()['props']['kioskUrl'];
+            $page->whereType('kiosk_url', 'string');
+            $kioskUrl = $page->toArray()['props']['kiosk_url'];
         });
 
     $token = kioskTokenFrom($kioskUrl);
@@ -93,7 +98,7 @@ it('creates a frame owned by the user and shows the kiosk URL exactly once', fun
         ->and($frame->token_hash)->not->toBe($token);
 
     $this->get(route('frame.edit', ['frame' => $frame]))
-        ->assertInertia(fn (Assert $page) => $page->where('kioskUrl', null));
+        ->assertInertia(fn (Assert $page) => $page->where('kiosk_url', null));
 
     auth()->logout();
     $this->get($kioskUrl)->assertOk();
@@ -131,14 +136,15 @@ it('edits and updates a frame without exposing the token', function () {
     $this->get(route('frame.edit', ['frame' => $frame]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('Edit', false)
-            ->where('frame.id', $frame->id)
-            ->where('frame.sources', ['aic'])
-            ->has('sources', 3)
-            ->missing('frame.token_hash')
-            ->where('kioskUrl', null));
+            ->component('frames/Edit', false)
+            ->where('resource.data.id', $frame->id)
+            ->where('resource.data.sources', ['aic'])
+            ->has('sources.data', 3)
+            ->missing('resource.data.token_hash')
+            ->where('kiosk_url', null));
 
-    $this->put(route('frame.update', ['frame' => $frame]), frameFormData(['name' => 'Hallway', 'sources' => ['cleveland'], 'is_active' => false]))
+    $this->from(route('frame.edit', ['frame' => $frame]))
+        ->put(route('frame.update', ['frame' => $frame]), frameFormData(['name' => 'Hallway', 'sources' => ['cleveland'], 'is_active' => false]))
         ->assertRedirect(route('frame.edit', ['frame' => $frame]));
 
     $frame->refresh();
@@ -166,13 +172,25 @@ it('regenerates the token, invalidating the old kiosk URL', function () {
     $this->get(route('frame.kiosk.show', ['token' => $newToken]))->assertOk();
 });
 
-it('queues a fetch now', function () {
+it('queues a fetch now and stays on the list', function () {
     Queue::fake();
     $frame = Frame::factory()->create();
 
-    $this->post(route('frame.fetch', ['frame' => $frame]))->assertRedirect(route('frame.edit', ['frame' => $frame]));
+    $this->from(route('frame.index'))
+        ->post(route('frame.fetch', ['frame' => $frame]))
+        ->assertRedirect(route('frame.index'));
 
     Queue::assertPushed(FetchFrameArtworks::class, fn (FetchFrameArtworks $job) => $job->frame->is($frame));
+});
+
+it('updates a frame from the list and stays on the list', function () {
+    $frame = Frame::factory()->create(['is_active' => true]);
+
+    $this->from(route('frame.index'))
+        ->put(route('frame.update', ['frame' => $frame]), frameFormData(['is_active' => false]))
+        ->assertRedirect(route('frame.index'));
+
+    expect($frame->fresh()->is_active)->toBeFalse();
 });
 
 it('deletes a frame with its artworks and files', function () {

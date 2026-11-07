@@ -444,6 +444,21 @@ importers:
       '@coleus/support':
         specifier: workspace:*
         version: link:../support
+      '@formkit/auto-animate':
+        specifier: catalog:dep
+        version: 0.8.4
+      '@formkit/icons':
+        specifier: catalog:dep
+        version: 1.7.2
+      '@formkit/inertia':
+        specifier: catalog:dep
+        version: 0.1.5(@formkit/vue@1.7.2(vue@3.5.45(typescript@5.9.3)))(@inertiajs/vue3@3.11.0(axios@1.21.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1))(vue@3.5.45(typescript@5.9.3)))(vue@3.5.45(typescript@5.9.3))
+      '@formkit/pro':
+        specifier: catalog:dep
+        version: 0.127.24(@formkit/core@1.7.2)(@formkit/inputs@1.7.2)(@formkit/utils@1.7.2)
+      '@formkit/vue':
+        specifier: catalog:dep
+        version: 1.7.2(vue@3.5.45(typescript@5.9.3))
       '@inertiajs/vue3':
         specifier: catalog:dep
         version: 3.11.0(axios@1.21.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1))(vue@3.5.45(typescript@5.9.3))
