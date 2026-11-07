@@ -29,3 +29,5 @@ auto-imports.d.ts
 components.d.ts
 composer.lock
 .DS_Store
+/.claude/worktrees/
+/.claude/skills/*-workspace/
