@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: rebuild-frame-ui
+expected_outcome: |
+  Frame's pages are rebuilt in health's pattern: a FrameLayout, an Index TableCard with a support card Header, New button, UiTable with row actions and pagination, separate Create/Edit cards using FormKit through support Form.vue with toasts, the kiosk/fetch/delete actions in a separate card with ConfirmModal, and API resources for every prop.

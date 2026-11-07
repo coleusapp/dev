@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: danger-zone-card
+expected_outcome: |
+  The weight edit page gains a second UiCard under the edit card with a support card Header, one row per action (text left, outline/error button right), both actions confirmed through support ConfirmModal, Inertia visits with onSuccessToast/onErrorToast, and the backend route/controller/service for duplicating.

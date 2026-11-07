@@ -1,0 +1,1165 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0052778..3476f6c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -331,7 +331,8 @@ ## Frame Package (`packages/frame`)
+ - **All logic lives in services**, reached through the `Frames` facade (`Coleus\Frame\Frames`): `Frames::frame()` (`FrameService`: CRUD on the base `Service` with `FrameData`, kiosk token create/regenerate returning a `Support\KioskToken`, `destroy()` also deleting the frame's images, `fetchable()` for the console), `Frames::kiosk()` (`KioskService`: token generate/hash, token lookup, artwork rotation), `Frames::artwork()` (`ArtworkService`: queue, fetch, store, prune, image folder). Controllers, the job, the command and models hold no logic; the `Frame` model is casts and relations only (no model events).
+ - **Services are singletons** (bound in `FrameServiceProvider::packageRegistered()`), so they must stay stateless (Octane).
+ - **Artworks come from `ArtworkSource`s** (`Contracts\ArtworkSource`: `key()`, `search()` → `Collection<ArtworkData>`, `image()` → bytes), listed in `config('frame.sources')` and each bound as a singleton. `ArtworkService` reads that config on every fetch (not tags, so tests can narrow it with `config([...])`) and asks each source. Sources: `ArtInstituteOfChicagoSource` (`aic`), `MetropolitanMuseumOfArtSource` (`met`), `ClevelandMuseumOfArtSource` (`cleveland`); nothing outside a source may be source-specific.
+-- **Each frame picks its sources** (`frames.sources`, a JSON list of source keys, at least one, validated against the configured keys). The edit page gets `sources` options (`{value, label}` from `ArtworkSource::name()`) and shows a `UiCheckboxGroup`, all checked for a new frame. A fetch asks only the frame's sources; a key no longer configured is ignored.
++- **The UI follows the health pattern** (coleus-ui skill): pages `frames/Index|Create|Edit` inside `FrameLayout`, components in `components/frames/` (`TableCard`, `Table`, `CreateCard`/`EditCard`, FormKit `Form.vue`, plus `KioskUrlAlert`, `KioskCard` for fetch/regenerate and `DangerZoneCard` for delete, both confirmed with support `ConfirmModal`). Props are `collection` / `resource` (`FrameResource`), `sources` and, on edit, `kiosk_url` (the one-time URL, provided as a ref because regenerating reloads the same page). Route names stay `frame.*`.
++- **Each frame picks its sources** (`frames.sources`, a JSON list of source keys, at least one, validated against the configured keys). The create and edit pages get a `sources` prop (`ArtworkSourceResource::collection(Frames::artwork()->sources())`, `{label, value}` from `ArtworkSource::name()`/`key()`) and show a FormKit checkbox group, all checked for a new frame (`FrameService::default()`). A fetch asks only the frame's sources; a key no longer configured is ignored.
+ - **An artwork is identified by `source` + `source_id`** (unique per frame); `source` is the source's `key()`, which must never change. Images live at `frame/{frame id}/{key}/{source_id}.jpg`.
+ - **The Met** retired `/v1/search` on 2026-10-01; use `/v1.1/search` (`offset` + `limit` ≤ 10,000, max 500 per page). Its search ignores `isPublicDomain`, and only returns ids, so each result needs `/v1/objects/{id}` and is filtered on `isPublicDomain` + `primaryImage`. It has no mid-size image (only ~600 px or the original, which can be many megapixels). Its image CDN answers 406 to `Accept: application/json`, so `image()` overrides the API client's header with `accept('image/*')`.
+ - **`ImageFitter` refuses images too large to decode** in the remaining memory (`BytesPerDecodedPixel`), because running out of memory is a fatal error that would kill the whole fetch instead of skipping one image.
+diff --git a/packages/frame/formkit.config.ts b/packages/frame/formkit.config.ts
+new file mode 100644
+index 0000000..a73e2cc
+--- /dev/null
++++ b/packages/frame/formkit.config.ts
+@@ -0,0 +1,14 @@
++import { genesisIcons } from '@formkit/icons';
++import { defaultConfig } from '@formkit/vue';
++import { rootClasses } from '../support/formkit.theme';
++import { proPlugin } from '../support/formkit.config';
++
++export default defaultConfig({
++    plugins: [proPlugin],
++    icons: {
++        ...genesisIcons
++    },
++    config: {
++        rootClasses,
++    }
++});
+diff --git a/packages/frame/package.json b/packages/frame/package.json
+index 03ff50f..50f2758 100644
+--- a/packages/frame/package.json
++++ b/packages/frame/package.json
+@@ -11,6 +11,11 @@
+     },
+     "dependencies": {
+         "@coleus/support": "workspace:*",
++        "@formkit/auto-animate": "catalog:dep",
++        "@formkit/icons": "catalog:dep",
++        "@formkit/inertia": "catalog:dep",
++        "@formkit/pro": "catalog:dep",
++        "@formkit/vue": "catalog:dep",
+         "@inertiajs/vue3": "catalog:dep",
+         "@nuxt/ui": "catalog:dep",
+         "@tailwindcss/vite": "catalog:dep",
+diff --git a/packages/frame/resources/js/app.ts b/packages/frame/resources/js/app.ts
+index 976f41e..6b5b628 100644
+--- a/packages/frame/resources/js/app.ts
++++ b/packages/frame/resources/js/app.ts
+@@ -1,11 +1,13 @@
+ import '../css/app.css';
+ 
++import { plugin as formkitPlugin } from '@formkit/vue';
+ import { createInertiaApp } from '@inertiajs/vue3';
+ import ui from '@nuxt/ui/vue-plugin';
+ import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
+ import type { DefineComponent } from 'vue';
+ import { createApp, h } from 'vue';
+ import { ZiggyVue } from 'ziggy-js';
++import formkitConfig from '../../formkit.config';
+ 
+ const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+ 
+@@ -13,11 +15,15 @@ createInertiaApp({
+     title: (title: string) => `${title} - ${appName}`,
+     resolve: (name) => resolvePageComponent(`./pages/${name}.vue`, import.meta.glob<DefineComponent>('./pages/**/*.vue')),
+     setup({ el, App, props, plugin }) {
+-        createApp({ render: () => h(App, props) })
++        const app = createApp({ render: () => h(App, props) })
+             .use(plugin)
+             .use(ZiggyVue)
+             .use(ui)
+-            .mount(el);
++            .use(formkitPlugin, formkitConfig);
++
++        app.config.globalProperties.$toast = useToast();
++
++        app.mount(el);
+     },
+     progress: {
+         color: '#4B5563',
+diff --git a/packages/frame/resources/js/components/frames/Create.vue b/packages/frame/resources/js/components/frames/Create.vue
+new file mode 100644
+index 0000000..707f696
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/Create.vue
+@@ -0,0 +1,32 @@
++<script setup lang="ts">
++import { FrameRequest, FrameResource, resourceKey } from '@/components/frames/frame';
++import FrameForm from '@/components/frames/Form.vue';
++import Form from '@coleus/support/components/form/Form.vue';
++import { onErrorToast, onSuccessToast, ToastType } from '@coleus/support/lib/inertia';
++import { useForm } from '@formkit/inertia';
++import { inject } from 'vue';
++
++const resource = inject(resourceKey) as FrameResource;
++
++const form = useForm<FrameRequest>({
++    name: resource.data.name,
++    search_query: resource.data.search_query,
++    sources: resource.data.sources,
++    interval_seconds: resource.data.interval_seconds,
++    is_active: resource.data.is_active,
++});
++
++const submit = () =>
++    form.post(route('frame.store'), {
++        ...onSuccessToast(ToastType.STORE_SUCCESS),
++        ...onErrorToast(ToastType.ERROR),
++    });
++</script>
++
++<template>
++    <Form :form="form" :submit="submit">
++        <template #default="{ value }">
++            <FrameForm :value="value as FrameRequest" />
++        </template>
++    </Form>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/CreateCard.vue b/packages/frame/resources/js/components/frames/CreateCard.vue
+new file mode 100644
+index 0000000..a10020a
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/CreateCard.vue
+@@ -0,0 +1,18 @@
++<script setup lang="ts">
++import CreateFrame from '@/components/frames/Create.vue';
++import Header from '@coleus/support/components/card/Header.vue';
++import { Link } from '@inertiajs/vue3';
++</script>
++
++<template>
++    <UiCard>
++        <template #header>
++            <Header title="New Frame">
++                <Link :href="route('frame.index')">
++                    <UiButton trailing-icon="i-lucide-arrow-right" variant="ghost">All Frames</UiButton>
++                </Link>
++            </Header>
++        </template>
++        <CreateFrame />
++    </UiCard>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/DangerZoneCard.vue b/packages/frame/resources/js/components/frames/DangerZoneCard.vue
+new file mode 100644
+index 0000000..be4a811
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/DangerZoneCard.vue
+@@ -0,0 +1,42 @@
++<script setup lang="ts">
++import { FrameResource, resourceKey } from '@/components/frames/frame';
++import Header from '@coleus/support/components/card/Header.vue';
++import ConfirmModal from '@coleus/support/components/ui/modal/ConfirmModal.vue';
++import { onErrorToast, onSuccessToast, ToastType } from '@coleus/support/lib/inertia';
++import { router } from '@inertiajs/vue3';
++import { inject, ref } from 'vue';
++
++const resource = inject(resourceKey) as FrameResource;
++
++const confirmingDelete = ref(false);
++
++function destroy(): void {
++    router.delete(route('frame.destroy', { frame: resource.data.id }), {
++        ...onSuccessToast(ToastType.DELETE_SUCCESS),
++        ...onErrorToast(ToastType.ERROR),
++    });
++}
++</script>
++
++<template>
++    <UiCard>
++        <template #header>
++            <Header title="Danger Zone" />
++        </template>
++        <div class="flex items-center justify-between gap-3">
++            <div>
++                <p class="font-medium">Delete Frame</p>
++                <p class="text-dimmed text-sm">Removes the frame and all its stored artworks.</p>
++            </div>
++            <UiButton icon="i-lucide-trash-2" color="error" variant="outline" @click="confirmingDelete = true">Delete</UiButton>
++        </div>
++
++        <ConfirmModal
++            v-model:open="confirmingDelete"
++            title="Delete this frame?"
++            description="The frame and its stored artworks are removed. This can’t be undone."
++            confirm-label="Delete"
++            @confirm="destroy"
++        />
++    </UiCard>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/Edit.vue b/packages/frame/resources/js/components/frames/Edit.vue
+new file mode 100644
+index 0000000..a1f9f4f
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/Edit.vue
+@@ -0,0 +1,33 @@
++<script setup lang="ts">
++import { FrameRequest, FrameResource, resourceKey } from '@/components/frames/frame';
++import FrameForm from '@/components/frames/Form.vue';
++import Form from '@coleus/support/components/form/Form.vue';
++import { onErrorToast, onSuccessToast, ToastType } from '@coleus/support/lib/inertia';
++import { useForm } from '@formkit/inertia';
++import { inject } from 'vue';
++
++const resource = inject(resourceKey) as FrameResource;
++
++const form = useForm<FrameRequest>({
++    name: resource.data.name,
++    search_query: resource.data.search_query,
++    sources: resource.data.sources,
++    interval_seconds: resource.data.interval_seconds,
++    is_active: resource.data.is_active,
++});
++
++const submit = () =>
++    form.put(route('frame.update', { frame: resource.data.id }), {
++        preserveScroll: true,
++        ...onSuccessToast(ToastType.UPDATE_SUCCESS),
++        ...onErrorToast(ToastType.ERROR),
++    });
++</script>
++
++<template>
++    <Form :form="form" :submit="submit">
++        <template #default="{ value }">
++            <FrameForm :value="value as FrameRequest" />
++        </template>
++    </Form>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/EditCard.vue b/packages/frame/resources/js/components/frames/EditCard.vue
+new file mode 100644
+index 0000000..bca2d50
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/EditCard.vue
+@@ -0,0 +1,18 @@
++<script setup lang="ts">
++import EditFrame from '@/components/frames/Edit.vue';
++import Header from '@coleus/support/components/card/Header.vue';
++import { Link } from '@inertiajs/vue3';
++</script>
++
++<template>
++    <UiCard>
++        <template #header>
++            <Header title="Update Frame">
++                <Link :href="route('frame.index')">
++                    <UiButton trailing-icon="i-lucide-arrow-right" variant="ghost">All Frames</UiButton>
++                </Link>
++            </Header>
++        </template>
++        <EditFrame />
++    </UiCard>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/Form.vue b/packages/frame/resources/js/components/frames/Form.vue
+new file mode 100644
+index 0000000..06eacc9
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/Form.vue
+@@ -0,0 +1,36 @@
++<script setup lang="ts">
++import { FrameRequest, OptionCollection, sourcesKey } from '@/components/frames/frame';
++import { FormKit } from '@formkit/vue';
++import { inject } from 'vue';
++
++defineProps<{
++    value: FrameRequest;
++}>();
++
++const sources = inject(sourcesKey) as OptionCollection;
++</script>
++
++<template>
++    <FormKit type="text" name="name" label="Name" placeholder="Living room" validation="required|length:0,255" />
++    <FormKit
++        type="text"
++        name="search_query"
++        label="Search"
++        validation="length:0,255"
++        help="Optional words to narrow the paintings, e.g. “impressionism” or “Monet”. Leave empty for any painting."
++    />
++    <FormKit type="checkbox" name="sources" label="Sources" :options="sources?.data" validation="required" help="Museums new artworks are fetched from." />
++    <div class="grid grid-cols-2 gap-4">
++        <FormKit
++            type="number"
++            name="interval_seconds"
++            label="Show Each Artwork For"
++            number="integer"
++            min="10"
++            max="86400"
++            validation="required|number|between:10,86400"
++            help="In seconds."
++        />
++        <FormKit type="checkbox" name="is_active" label="Active" help="An inactive frame's kiosk URL stops working and it isn't refreshed." />
++    </div>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/KioskCard.vue b/packages/frame/resources/js/components/frames/KioskCard.vue
+new file mode 100644
+index 0000000..7d2dd5b
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/KioskCard.vue
+@@ -0,0 +1,67 @@
++<script setup lang="ts">
++import { FrameResource, resourceKey } from '@/components/frames/frame';
++import Header from '@coleus/support/components/card/Header.vue';
++import ConfirmModal from '@coleus/support/components/ui/modal/ConfirmModal.vue';
++import { onErrorToast, onSuccessToast, ToastType } from '@coleus/support/lib/inertia';
++import { router } from '@inertiajs/vue3';
++import { inject, ref } from 'vue';
++
++const resource = inject(resourceKey) as FrameResource;
++
++const confirmingRegenerate = ref(false);
++
++function fetchNow(): void {
++    router.post(
++        route('frame.fetch', { frame: resource.data.id }),
++        {},
++        {
++            preserveScroll: true,
++            ...onSuccessToast(ToastType.UPDATE_SUCCESS, 'Fetching new artworks'),
++            ...onErrorToast(ToastType.ERROR),
++        },
++    );
++}
++
++function regenerateToken(): void {
++    router.post(
++        route('frame.token.regenerate', { frame: resource.data.id }),
++        {},
++        {
++            ...onSuccessToast(ToastType.UPDATE_SUCCESS, 'Kiosk URL regenerated'),
++            ...onErrorToast(ToastType.ERROR),
++        },
++    );
++}
++</script>
++
++<template>
++    <UiCard>
++        <template #header>
++            <Header title="Kiosk" />
++        </template>
++        <div class="flex flex-col gap-4">
++            <div class="flex items-center justify-between gap-3">
++                <div>
++                    <p class="font-medium">Artworks</p>
++                    <p class="text-dimmed text-sm">{{ resource.data.artworks_count }} stored. New ones are fetched every 6 hours.</p>
++                </div>
++                <UiButton icon="i-lucide-download" color="neutral" variant="outline" @click="fetchNow">Fetch Now</UiButton>
++            </div>
++            <div class="flex items-center justify-between gap-3">
++                <div>
++                    <p class="font-medium">Regenerate URL</p>
++                    <p class="text-dimmed text-sm">Get a new kiosk URL. The current one stops working.</p>
++                </div>
++                <UiButton icon="i-lucide-refresh-cw" color="neutral" variant="outline" @click="confirmingRegenerate = true">Regenerate</UiButton>
++            </div>
++        </div>
++
++        <ConfirmModal
++            v-model:open="confirmingRegenerate"
++            title="Regenerate the kiosk URL?"
++            description="The frame stops working until you open the new URL on it."
++            confirm-label="Regenerate"
++            @confirm="regenerateToken"
++        />
++    </UiCard>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/KioskUrlAlert.vue b/packages/frame/resources/js/components/frames/KioskUrlAlert.vue
+new file mode 100644
+index 0000000..ad9d35d
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/KioskUrlAlert.vue
+@@ -0,0 +1,40 @@
++<script setup lang="ts">
++import { kioskUrlKey } from '@/components/frames/frame';
++import { inject, ref, watch } from 'vue';
++
++const kioskUrl = inject(kioskUrlKey)!;
++
++const copied = ref(false);
++
++watch(kioskUrl, () => (copied.value = false));
++
++async function copyKioskUrl(): Promise<void> {
++    if (!kioskUrl.value) {
++        return;
++    }
++
++    await navigator.clipboard.writeText(kioskUrl.value);
++
++    copied.value = true;
++}
++</script>
++
++<template>
++    <UiAlert
++        v-if="kioskUrl"
++        color="warning"
++        variant="subtle"
++        icon="i-lucide-key-round"
++        title="Kiosk URL — shown only once"
++        description="Open this on the frame's browser. It can't be shown again; regenerate it if you lose it."
++    >
++        <template #actions>
++            <div class="flex w-full items-center gap-2">
++                <code class="bg-default min-w-0 flex-1 rounded-md px-2 py-1.5 text-sm break-all select-all">{{ kioskUrl }}</code>
++                <UiButton :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'" color="neutral" variant="outline" @click="copyKioskUrl">
++                    {{ copied ? 'Copied' : 'Copy' }}
++                </UiButton>
++            </div>
++        </template>
++    </UiAlert>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/Table.vue b/packages/frame/resources/js/components/frames/Table.vue
+new file mode 100644
+index 0000000..5bac126
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/Table.vue
+@@ -0,0 +1,40 @@
++<script setup lang="ts">
++import type { FrameCollection, FrameData } from '@/components/frames/frame';
++import TableActions from '@/components/frames/TableActions.vue';
++import BadgeColumn from '@coleus/support/components/ui/table/columns/BadgeColumn.vue';
++import type { TableColumn } from '@nuxt/ui';
++import { h } from 'vue';
++
++defineProps<{
++    collection: FrameCollection;
++}>();
++
++const columns: TableColumn<FrameData>[] = [
++    {
++        accessorKey: 'name',
++        header: 'Name',
++    },
++    {
++        accessorKey: 'artworks_count',
++        header: 'Artworks',
++    },
++    {
++        accessorKey: 'interval_seconds',
++        header: 'Interval',
++        cell: ({ row }) => `${row.original.interval_seconds} s`,
++    },
++    {
++        accessorKey: 'is_active',
++        header: 'Status',
++        cell: ({ row }) => h(BadgeColumn, { color: row.original.is_active ? 'success' : 'neutral' }, () => (row.original.is_active ? 'Active' : 'Inactive')),
++    },
++    {
++        id: 'actions',
++        cell: ({ row }) => h(TableActions, { frameId: row.original.id }),
++    },
++];
++</script>
++
++<template>
++    <UiTable :data="collection?.data" :columns="columns" />
++</template>
+diff --git a/packages/frame/resources/js/components/frames/TableActions.vue b/packages/frame/resources/js/components/frames/TableActions.vue
+new file mode 100644
+index 0000000..f4010cd
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/TableActions.vue
+@@ -0,0 +1,15 @@
++<script setup lang="ts">
++import DeleteAction from '@coleus/support/components/table/DeleteAction.vue';
++import EditAction from '@coleus/support/components/table/EditAction.vue';
++
++defineProps<{
++    frameId: number | string;
++}>();
++</script>
++
++<template>
++    <div class="flex items-center justify-end">
++        <EditAction :href="route('frame.edit', { frame: frameId })" />
++        <DeleteAction :href="route('frame.destroy', { frame: frameId })" />
++    </div>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/TableCard.vue b/packages/frame/resources/js/components/frames/TableCard.vue
+new file mode 100644
+index 0000000..572f46f
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/TableCard.vue
+@@ -0,0 +1,31 @@
++<script setup lang="ts">
++import { FrameCollection } from '@/components/frames/frame';
++import FrameTable from '@/components/frames/Table.vue';
++import Header from '@coleus/support/components/card/Header.vue';
++import MetaInformation from '@coleus/support/components/table/MetaInformation.vue';
++import Pagination from '@coleus/support/components/table/Pagination.vue';
++import { Link } from '@inertiajs/vue3';
++
++defineProps<{
++    collection: FrameCollection;
++}>();
++</script>
++
++<template>
++    <UiCard>
++        <template #header>
++            <Header title="Frames">
++                <Link :href="route('frame.create')">
++                    <UiButton icon="lucide-plus">New</UiButton>
++                </Link>
++            </Header>
++        </template>
++        <FrameTable :collection="collection" />
++        <template #footer>
++            <div class="flex items-center justify-between">
++                <MetaInformation :meta="collection.meta" />
++                <Pagination :meta="collection.meta" />
++            </div>
++        </template>
++    </UiCard>
++</template>
+diff --git a/packages/frame/resources/js/components/frames/frame.ts b/packages/frame/resources/js/components/frames/frame.ts
+new file mode 100644
+index 0000000..092c1ad
+--- /dev/null
++++ b/packages/frame/resources/js/components/frames/frame.ts
+@@ -0,0 +1,23 @@
++import { Collection, Request, Resource } from '@coleus/support/types/resource';
++import type { InjectionKey, Ref } from 'vue';
++
++export type OptionCollection = { data: { label: string; value: string | number | null }[] };
++
++export type FrameData = {
++    id: number;
++    name: string;
++    search_query: string | null;
++    sources: string[];
++    interval_seconds: number;
++    is_active: boolean;
++    artworks_count: number;
++};
++
++export type FrameResource = Resource<FrameData>;
++export type FrameRequest = Request<Omit<FrameData, 'artworks_count'>>;
++export type FrameCollection = Collection<FrameData>;
++
++export const resourceKey = Symbol() as InjectionKey<FrameResource>;
++export const sourcesKey = Symbol() as InjectionKey<OptionCollection>;
++// A ref, because regenerating the token reloads this same page with a new URL.
++export const kioskUrlKey = Symbol() as InjectionKey<Ref<string | null>>;
+diff --git a/packages/frame/resources/js/layouts/FrameLayout.vue b/packages/frame/resources/js/layouts/FrameLayout.vue
+new file mode 100644
+index 0000000..c4c669a
+--- /dev/null
++++ b/packages/frame/resources/js/layouts/FrameLayout.vue
+@@ -0,0 +1,13 @@
++<script setup lang="ts">
++import AppLayout from '@coleus/support/layouts/AppLayout.vue';
++
++defineOptions({ inheritAttrs: false });
++</script>
++
++<template>
++    <AppLayout title="Frame">
++        <div class="w-full 2xl:max-w-5xl" :class="$attrs.class">
++            <slot />
++        </div>
++    </AppLayout>
++</template>
+diff --git a/packages/frame/resources/js/pages/Edit.vue b/packages/frame/resources/js/pages/Edit.vue
+deleted file mode 100644
+index 3271919..0000000
+--- a/packages/frame/resources/js/pages/Edit.vue
++++ /dev/null
+@@ -1,204 +0,0 @@
+-<script setup lang="ts">
+-import AppLayout from '@coleus/support/layouts/AppLayout.vue';
+-import { Head, Link, router, useForm } from '@inertiajs/vue3';
+-import { computed, ref } from 'vue';
+-
+-type SourceOption = {
+-    value: string;
+-    label: string;
+-};
+-
+-type Frame = {
+-    id: number;
+-    name: string;
+-    search_query: string | null;
+-    sources: string[];
+-    interval_seconds: number;
+-    is_active: boolean;
+-    artworks_count: number;
+-};
+-
+-const props = defineProps<{
+-    frame: Frame | null;
+-    /** Only present right after create or token regeneration: the plain token is never stored. */
+-    kioskUrl: string | null;
+-    sources: SourceOption[];
+-}>();
+-
+-const toast = useToast();
+-const title = computed(() => props.frame?.name ?? 'New frame');
+-
+-const form = useForm({
+-    name: props.frame?.name ?? '',
+-    search_query: props.frame?.search_query ?? '',
+-    sources: props.frame?.sources ?? props.sources.map(({ value }) => value),
+-    interval_seconds: props.frame?.interval_seconds ?? 60,
+-    is_active: props.frame?.is_active ?? true,
+-});
+-
+-// Laravel reports a bad entry as `sources.0`, which no field is bound to.
+-const sourcesError = computed(() => {
+-    const errors: Record<string, string> = form.errors;
+-
+-    return errors.sources ?? Object.entries(errors).find(([key]) => key.startsWith('sources.'))?.[1];
+-});
+-
+-const save = (): void => {
+-    if (props.frame) {
+-        form.put(route('frame.update', { frame: props.frame.id }), { preserveScroll: true });
+-    } else {
+-        form.post(route('frame.store'));
+-    }
+-};
+-
+-const copied = ref(false);
+-
+-const copyKioskUrl = async (): Promise<void> => {
+-    if (!props.kioskUrl) {
+-        return;
+-    }
+-
+-    await navigator.clipboard.writeText(props.kioskUrl);
+-    copied.value = true;
+-};
+-
+-const confirming = ref<'regenerate' | 'delete' | null>(null);
+-
+-const regenerateToken = (): void => {
+-    router.post(route('frame.token.regenerate', { frame: props.frame!.id }), {}, { onFinish: () => (confirming.value = null) });
+-};
+-
+-const destroy = (): void => {
+-    router.delete(route('frame.destroy', { frame: props.frame!.id }), { onFinish: () => (confirming.value = null) });
+-};
+-
+-const fetchNow = (): void => {
+-    router.post(
+-        route('frame.fetch', { frame: props.frame!.id }),
+-        {},
+-        {
+-            preserveScroll: true,
+-            onSuccess: () => toast.add({ title: 'Fetching new artworks', description: 'They appear on the frame as they download.' }),
+-        },
+-    );
+-};
+-</script>
+-
+-<template>
+-    <Head :title="title" />
+-
+-    <AppLayout :title="title">
+-        <div class="mx-auto flex w-full max-w-xl flex-col gap-6">
+-            <Link :href="route('frame.index')" class="text-dimmed flex items-center gap-1 text-sm hover:underline">
+-                <UiIcon name="i-lucide-chevron-left" class="size-4" />
+-                All frames
+-            </Link>
+-
+-            <UiAlert
+-                v-if="kioskUrl"
+-                color="warning"
+-                variant="subtle"
+-                icon="i-lucide-key-round"
+-                title="Kiosk URL — shown only once"
+-                description="Open this on the frame's browser. It can't be shown again; regenerate it if you lose it."
+-            >
+-                <template #actions>
+-                    <div class="flex w-full items-center gap-2">
+-                        <UiInput :model-value="kioskUrl" readonly class="min-w-0 flex-1" @focus="($event.target as HTMLInputElement).select()" />
+-                        <UiButton :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'" color="neutral" variant="outline" @click="copyKioskUrl">
+-                            {{ copied ? 'Copied' : 'Copy' }}
+-                        </UiButton>
+-                    </div>
+-                </template>
+-            </UiAlert>
+-
+-            <form class="flex flex-col gap-6" @submit.prevent="save">
+-                <UiFormField label="Name" :error="form.errors.name" required>
+-                    <UiInput v-model="form.name" placeholder="Living room" class="w-full" autofocus />
+-                </UiFormField>
+-
+-                <UiFormField
+-                    label="Search"
+-                    description="Optional words to narrow the paintings, e.g. “impressionism” or “Monet”. Leave empty for any painting."
+-                    :error="form.errors.search_query"
+-                >
+-                    <UiInput v-model="form.search_query" class="w-full" />
+-                </UiFormField>
+-
+-                <UiFormField label="Sources" description="Museums new artworks are fetched from." :error="sourcesError" required>
+-                    <UiCheckboxGroup v-model="form.sources" :items="sources" />
+-                </UiFormField>
+-
+-                <UiFormField label="Show each artwork for" description="In seconds." :error="form.errors.interval_seconds">
+-                    <UiInputNumber v-model="form.interval_seconds" :min="10" :max="86400" class="w-40" />
+-                </UiFormField>
+-
+-                <UiFormField
+-                    label="Active"
+-                    description="An inactive frame's kiosk URL stops working and it isn't refreshed."
+-                    :error="form.errors.is_active"
+-                >
+-                    <UiSwitch v-model="form.is_active" />
+-                </UiFormField>
+-
+-                <div class="flex items-center gap-3">
+-                    <UiButton type="submit" :loading="form.processing" :disabled="frame !== null && !form.isDirty">
+-                        {{ frame ? 'Save' : 'Create frame' }}
+-                    </UiButton>
+-                    <span v-if="form.recentlySuccessful" class="text-dimmed text-sm" role="status">Saved</span>
+-                </div>
+-            </form>
+-
+-            <template v-if="frame">
+-                <UiSeparator />
+-
+-                <div class="flex flex-col gap-3">
+-                    <div class="flex items-center justify-between gap-3">
+-                        <div>
+-                            <p class="font-medium">Artworks</p>
+-                            <p class="text-dimmed text-sm">{{ frame.artworks_count }} stored. New ones are fetched every 6 hours.</p>
+-                        </div>
+-                        <UiButton icon="i-lucide-download" color="neutral" variant="outline" @click="fetchNow">Fetch now</UiButton>
+-                    </div>
+-
+-                    <div class="flex items-center justify-between gap-3">
+-                        <div>
+-                            <p class="font-medium">Kiosk URL</p>
+-                            <p class="text-dimmed text-sm">Get a new URL. The current one stops working.</p>
+-                        </div>
+-                        <UiButton icon="i-lucide-refresh-cw" color="neutral" variant="outline" @click="confirming = 'regenerate'"
+-                            >Regenerate</UiButton
+-                        >
+-                    </div>
+-
+-                    <div class="flex items-center justify-between gap-3">
+-                        <div>
+-                            <p class="font-medium">Delete frame</p>
+-                            <p class="text-dimmed text-sm">Removes the frame and all its stored artworks.</p>
+-                        </div>
+-                        <UiButton icon="i-lucide-trash-2" color="error" variant="outline" @click="confirming = 'delete'">Delete</UiButton>
+-                    </div>
+-                </div>
+-
+-                <UiModal
+-                    :open="confirming !== null"
+-                    :title="confirming === 'delete' ? 'Delete this frame?' : 'Regenerate the kiosk URL?'"
+-                    :description="
+-                        confirming === 'delete'
+-                            ? 'The frame and its stored artworks are removed. This can’t be undone.'
+-                            : 'The frame stops working until you open the new URL on it.'
+-                    "
+-                    @update:open="(open: boolean) => !open && (confirming = null)"
+-                >
+-                    <template #footer>
+-                        <div class="flex w-full justify-end gap-2">
+-                            <UiButton color="neutral" variant="ghost" @click="confirming = null">Cancel</UiButton>
+-                            <UiButton v-if="confirming === 'delete'" color="error" @click="destroy">Delete</UiButton>
+-                            <UiButton v-else @click="regenerateToken">Regenerate</UiButton>
+-                        </div>
+-                    </template>
+-                </UiModal>
+-            </template>
+-        </div>
+-    </AppLayout>
+-</template>
+diff --git a/packages/frame/resources/js/pages/Index.vue b/packages/frame/resources/js/pages/Index.vue
+deleted file mode 100644
+index a0973d9..0000000
+--- a/packages/frame/resources/js/pages/Index.vue
++++ /dev/null
+@@ -1,36 +0,0 @@
+-<script setup lang="ts">
+-import AppLayout from '@coleus/support/layouts/AppLayout.vue';
+-import { Head, Link } from '@inertiajs/vue3';
+-
+-defineProps<{
+-    frames: { id: number; name: string; is_active: boolean; artworks_count: number }[];
+-}>();
+-</script>
+-
+-<template>
+-    <Head title="Frames" />
+-
+-    <AppLayout title="Frames">
+-        <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
+-            <div class="flex items-center justify-between gap-2">
+-                <p class="text-dimmed text-sm">Art frames showing public-domain paintings from the Art Institute of Chicago.</p>
+-                <UiButton icon="i-lucide-plus" :to="route('frame.create', {}, false)">New frame</UiButton>
+-            </div>
+-
+-            <ul v-if="frames.length" class="divide-default border-default divide-y rounded-md border">
+-                <li v-for="frame in frames" :key="frame.id">
+-                    <Link :href="route('frame.edit', { frame: frame.id })" class="hover:bg-elevated/50 flex items-center gap-3 px-3 py-2.5">
+-                        <UiIcon name="i-lucide-frame" class="text-dimmed size-5 shrink-0" />
+-                        <span class="min-w-0 flex-1 truncate font-medium">{{ frame.name }}</span>
+-                        <span class="text-dimmed text-sm">{{ frame.artworks_count }} artworks</span>
+-                        <UiBadge :color="frame.is_active ? 'success' : 'neutral'" variant="subtle">
+-                            {{ frame.is_active ? 'Active' : 'Inactive' }}
+-                        </UiBadge>
+-                    </Link>
+-                </li>
+-            </ul>
+-
+-            <UiEmpty v-else icon="i-lucide-frame" title="No frames yet" description="Create a frame to get a kiosk URL for it." />
+-        </div>
+-    </AppLayout>
+-</template>
+diff --git a/packages/frame/resources/js/pages/frames/Create.vue b/packages/frame/resources/js/pages/frames/Create.vue
+new file mode 100644
+index 0000000..512bb41
+--- /dev/null
++++ b/packages/frame/resources/js/pages/frames/Create.vue
+@@ -0,0 +1,20 @@
++<script setup lang="ts">
++import CreateCard from '@/components/frames/CreateCard.vue';
++import { FrameResource, OptionCollection, resourceKey, sourcesKey } from '@/components/frames/frame';
++import FrameLayout from '@/layouts/FrameLayout.vue';
++import { provide } from 'vue';
++
++const props = defineProps<{
++    resource: FrameResource;
++    sources: OptionCollection;
++}>();
++
++provide(resourceKey, props.resource);
++provide(sourcesKey, props.sources);
++</script>
++
++<template>
++    <FrameLayout>
++        <CreateCard />
++    </FrameLayout>
++</template>
+diff --git a/packages/frame/resources/js/pages/frames/Edit.vue b/packages/frame/resources/js/pages/frames/Edit.vue
+new file mode 100644
+index 0000000..c9b7be9
+--- /dev/null
++++ b/packages/frame/resources/js/pages/frames/Edit.vue
+@@ -0,0 +1,28 @@
++<script setup lang="ts">
++import DangerZoneCard from '@/components/frames/DangerZoneCard.vue';
++import EditCard from '@/components/frames/EditCard.vue';
++import { FrameResource, kioskUrlKey, OptionCollection, resourceKey, sourcesKey } from '@/components/frames/frame';
++import KioskCard from '@/components/frames/KioskCard.vue';
++import KioskUrlAlert from '@/components/frames/KioskUrlAlert.vue';
++import FrameLayout from '@/layouts/FrameLayout.vue';
++import { provide, toRef } from 'vue';
++
++const props = defineProps<{
++    resource: FrameResource;
++    sources: OptionCollection;
++    kiosk_url: string | null;
++}>();
++
++provide(resourceKey, props.resource);
++provide(sourcesKey, props.sources);
++provide(kioskUrlKey, toRef(props, 'kiosk_url'));
++</script>
++
++<template>
++    <FrameLayout class="flex flex-col gap-2">
++        <KioskUrlAlert />
++        <EditCard />
++        <KioskCard />
++        <DangerZoneCard />
++    </FrameLayout>
++</template>
+diff --git a/packages/frame/resources/js/pages/frames/Index.vue b/packages/frame/resources/js/pages/frames/Index.vue
+new file mode 100644
+index 0000000..bbb3151
+--- /dev/null
++++ b/packages/frame/resources/js/pages/frames/Index.vue
+@@ -0,0 +1,15 @@
++<script setup lang="ts">
++import { FrameCollection } from '@/components/frames/frame';
++import TableCard from '@/components/frames/TableCard.vue';
++import FrameLayout from '@/layouts/FrameLayout.vue';
++
++defineProps<{
++    collection: FrameCollection;
++}>();
++</script>
++
++<template>
++    <FrameLayout>
++        <TableCard :collection="collection" />
++    </FrameLayout>
++</template>
+diff --git a/packages/frame/src/Http/Controllers/FrameController.php b/packages/frame/src/Http/Controllers/FrameController.php
+index 029fd70..0aeb9ef 100644
+--- a/packages/frame/src/Http/Controllers/FrameController.php
++++ b/packages/frame/src/Http/Controllers/FrameController.php
+@@ -5,6 +5,8 @@
+ use App\Http\Controllers\Controller;
+ use Coleus\Frame\Facades\Frames;
+ use Coleus\Frame\Http\Requests\FrameRequest;
++use Coleus\Frame\Http\Resources\ArtworkSourceResource;
++use Coleus\Frame\Http\Resources\FrameResource;
+ use Coleus\Frame\Models\Frame;
+ use Illuminate\Http\RedirectResponse;
+ use Inertia\Inertia;
+@@ -16,19 +18,16 @@ class FrameController extends Controller
+ 
+     public function index(): Response
+     {
+-        return Inertia::render('Index', [
+-            'frames' => Frames::frame()
+-                ->list()
+-                ->map(fn (Frame $frame) => $frame->only('id', 'name', 'is_active', 'artworks_count')),
++        return Inertia::render('frames/Index', [
++            'collection' => FrameResource::collection(Frames::frame()->index()),
+         ]);
+     }
+ 
+     public function create(): Response
+     {
+-        return Inertia::render('Edit', [
+-            'frame' => null,
+-            'kioskUrl' => null,
+-            'sources' => Frames::artwork()->sourceOptions(),
++        return Inertia::render('frames/Create', [
++            'resource' => FrameResource::make(Frames::frame()->default()),
++            'sources' => ArtworkSourceResource::collection(Frames::artwork()->sources()),
+         ]);
+     }
+ 
+@@ -43,12 +42,10 @@ public function edit(Frame $frame): Response
+     {
+         $token = session(self::TOKEN_FLASH_KEY);
+ 
+-        return Inertia::render('Edit', [
+-            'frame' => Frames::frame()
+-                ->show($frame)
+-                ->only('id', 'name', 'search_query', 'sources', 'interval_seconds', 'is_active', 'artworks_count'),
+-            'kioskUrl' => $token ? route('frame.kiosk.show', ['token' => $token]) : null,
+-            'sources' => Frames::artwork()->sourceOptions(),
++        return Inertia::render('frames/Edit', [
++            'resource' => FrameResource::make(Frames::frame()->show($frame)),
++            'sources' => ArtworkSourceResource::collection(Frames::artwork()->sources()),
++            'kiosk_url' => $token ? route('frame.kiosk.show', ['token' => $token]) : null,
+         ]);
+     }
+ 
+diff --git a/packages/frame/src/Http/Resources/ArtworkSourceResource.php b/packages/frame/src/Http/Resources/ArtworkSourceResource.php
+new file mode 100644
+index 0000000..2b6956f
+--- /dev/null
++++ b/packages/frame/src/Http/Resources/ArtworkSourceResource.php
+@@ -0,0 +1,20 @@
++<?php
++
++namespace Coleus\Frame\Http\Resources;
++
++use Coleus\Frame\Contracts\ArtworkSource;
++use Illuminate\Http\Request;
++use Illuminate\Http\Resources\Json\JsonResource;
++
++/** @mixin ArtworkSource */
++class ArtworkSourceResource extends JsonResource
++{
++    /** @return array{label: string, value: string} */
++    public function toArray(Request $request): array
++    {
++        return [
++            'label' => $this->name(),
++            'value' => $this->key(),
++        ];
++    }
++}
+diff --git a/packages/frame/src/Http/Resources/FrameResource.php b/packages/frame/src/Http/Resources/FrameResource.php
+new file mode 100644
+index 0000000..97a7fdc
+--- /dev/null
++++ b/packages/frame/src/Http/Resources/FrameResource.php
+@@ -0,0 +1,25 @@
++<?php
++
++namespace Coleus\Frame\Http\Resources;
++
++use Coleus\Frame\Models\Frame;
++use Illuminate\Http\Request;
++use Illuminate\Http\Resources\Json\JsonResource;
++
++/** @mixin Frame */
++class FrameResource extends JsonResource
++{
++    /** @return array<string, mixed> */
++    public function toArray(Request $request): array
++    {
++        return [
++            'id' => $this->id,
++            'name' => $this->name,
++            'search_query' => $this->search_query,
++            'sources' => $this->sources,
++            'interval_seconds' => $this->interval_seconds,
++            'is_active' => $this->is_active,
++            'artworks_count' => $this->artworks_count ?? 0,
++        ];
++    }
++}
+diff --git a/packages/frame/src/Services/ArtworkService.php b/packages/frame/src/Services/ArtworkService.php
+index 60c20e5..c1214c4 100644
+--- a/packages/frame/src/Services/ArtworkService.php
++++ b/packages/frame/src/Services/ArtworkService.php
+@@ -46,12 +46,14 @@ public function sourceKeys(): array
+             ->all();
+     }
+ 
+-    /** @return list<array{value: string, label: string}> */
+-    public function sourceOptions(): array
++    /**
++     * Read on every fetch rather than injected, so frame.sources can change at runtime.
++     *
++     * @return Collection<int, ArtworkSource>
++     */
++    public function sources(): Collection
+     {
+-        return $this->sources()
+-            ->map(fn (ArtworkSource $source) => ['value' => $source->key(), 'label' => $source->name()])
+-            ->all();
++        return collect(config('frame.sources'))->map(fn (string $source) => app($source));
+     }
+ 
+     public function directory(Frame $frame): string
+@@ -117,16 +119,6 @@ private function prune(Frame $frame): void
+             });
+     }
+ 
+-    /**
+-     * Read on every fetch rather than injected, so frame.sources can change at runtime.
+-     *
+-     * @return Collection<int, ArtworkSource>
+-     */
+-    private function sources(): Collection
+-    {
+-        return collect(config('frame.sources'))->map(fn (string $source) => app($source));
+-    }
+-
+     /**
+      * A key no longer in frame.sources is ignored.
+      *
+diff --git a/packages/frame/src/Services/FrameService.php b/packages/frame/src/Services/FrameService.php
+index b3e3232..f948e38 100644
+--- a/packages/frame/src/Services/FrameService.php
++++ b/packages/frame/src/Services/FrameService.php
+@@ -21,15 +21,14 @@ class FrameService extends Service
+     /** @return Builder<Frame> */
+     public function defaultQuery(): Builder
+     {
+-        return Frame::query()->orderBy('name');
++        return Frame::query()
++            ->withCount('artworks')
++            ->orderBy('name');
+     }
+ 
+-    /** @return Collection<int, Frame> */
+-    public function list(): Collection
++    public function default(): Frame
+     {
+-        return $this->defaultQuery()
+-            ->withCount('artworks')
+-            ->get();
++        return new Frame(['sources' => Frames::artwork()->sourceKeys()]);
+     }
+ 
+     public function show(Frame $frame): Frame
+diff --git a/tests/Feature/Frame/FrameManagementTest.php b/tests/Feature/Frame/FrameManagementTest.php
+index 7da187a..2d26d88 100644
+--- a/tests/Feature/Frame/FrameManagementTest.php
++++ b/tests/Feature/Frame/FrameManagementTest.php
+@@ -52,22 +52,27 @@ function kioskTokenFrom(string $kioskUrl): string
+     $this->get(route('frame.index'))
+         ->assertOk()
+         ->assertInertia(fn (Assert $page) => $page
+-            ->component('Index', false)
+-            ->has('frames', 1)
+-            ->where('frames.0', ['id' => $mine->id, 'name' => 'Office', 'is_active' => true, 'artworks_count' => 2]));
++            ->component('frames/Index', false)
++            ->has('collection.data', 1)
++            ->where('collection.data.0.id', $mine->id)
++            ->where('collection.data.0.name', 'Office')
++            ->where('collection.data.0.artworks_count', 2)
++            ->where('collection.meta.total', 1));
+ });
+ 
+-it('shows the create form with every configured source to choose from', function () {
++it('shows the create form with every configured source to choose from and all of them checked', function () {
+     $this->get(route('frame.create'))
+         ->assertOk()
+         ->assertInertia(fn (Assert $page) => $page
+-            ->component('Edit', false)
+-            ->where('frame', null)
+-            ->where('kioskUrl', null)
+-            ->where('sources', [
+-                ['value' => 'aic', 'label' => 'Art Institute of Chicago'],
+-                ['value' => 'met', 'label' => 'The Metropolitan Museum of Art'],
+-                ['value' => 'cleveland', 'label' => 'Cleveland Museum of Art'],
++            ->component('frames/Create', false)
++            ->where('resource.data.id', null)
++            ->where('resource.data.sources', ['aic', 'met', 'cleveland'])
++            ->where('resource.data.interval_seconds', 60)
++            ->where('resource.data.is_active', true)
++            ->where('sources.data', [
++                ['label' => 'Art Institute of Chicago', 'value' => 'aic'],
++                ['label' => 'The Metropolitan Museum of Art', 'value' => 'met'],
++                ['label' => 'Cleveland Museum of Art', 'value' => 'cleveland'],
+             ]));
+ });
+ 
+@@ -83,8 +88,8 @@ function kioskTokenFrom(string $kioskUrl): string
+     $kioskUrl = null;
+     $this->get(route('frame.edit', ['frame' => $frame]))
+         ->assertInertia(function (Assert $page) use (&$kioskUrl) {
+-            $page->whereType('kioskUrl', 'string');
+-            $kioskUrl = $page->toArray()['props']['kioskUrl'];
++            $page->whereType('kiosk_url', 'string');
++            $kioskUrl = $page->toArray()['props']['kiosk_url'];
+         });
+ 
+     $token = kioskTokenFrom($kioskUrl);
+@@ -93,7 +98,7 @@ function kioskTokenFrom(string $kioskUrl): string
+         ->and($frame->token_hash)->not->toBe($token);
+ 
+     $this->get(route('frame.edit', ['frame' => $frame]))
+-        ->assertInertia(fn (Assert $page) => $page->where('kioskUrl', null));
++        ->assertInertia(fn (Assert $page) => $page->where('kiosk_url', null));
+ 
+     auth()->logout();
+     $this->get($kioskUrl)->assertOk();
+@@ -131,12 +136,12 @@ function kioskTokenFrom(string $kioskUrl): string
+     $this->get(route('frame.edit', ['frame' => $frame]))
+         ->assertOk()
+         ->assertInertia(fn (Assert $page) => $page
+-            ->component('Edit', false)
+-            ->where('frame.id', $frame->id)
+-            ->where('frame.sources', ['aic'])
+-            ->has('sources', 3)
+-            ->missing('frame.token_hash')
+-            ->where('kioskUrl', null));
++            ->component('frames/Edit', false)
++            ->where('resource.data.id', $frame->id)
++            ->where('resource.data.sources', ['aic'])
++            ->has('sources.data', 3)
++            ->missing('resource.data.token_hash')
++            ->where('kiosk_url', null));
+ 
+     $this->put(route('frame.update', ['frame' => $frame]), frameFormData(['name' => 'Hallway', 'sources' => ['cleveland'], 'is_active' => false]))
+         ->assertRedirect(route('frame.edit', ['frame' => $frame]));

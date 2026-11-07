@@ -1,0 +1,188 @@
+diff --git a/packages/health/CLAUDE.md b/packages/health/CLAUDE.md
+index be55eb8..17784f7 100644
+--- a/packages/health/CLAUDE.md
++++ b/packages/health/CLAUDE.md
+@@ -81,5 +81,6 @@ ## Inertia / Frontend
+ - Pages live in `resources/js/pages/`
+ - Components live in `resources/js/components/{entity}/`
+ - Layout: `HealthLayout.vue`
++- The weight edit card has `weights/EditActions.vue`: "Duplicate as today" (`POST health.weights.duplicate` → `WeightDuplicateController@store` → `WeightService::duplicateAsNow()`, copies the saved record, not unsaved form edits) and Delete, each behind the support `ConfirmModal`
+ - `app.ts` wraps the root render with `resolveComponent('UiApp')` — do not change this
+ - Vite config at `vite.config.ts`; CSS entry at `resources/css/app.css`
+diff --git a/packages/health/resources/js/components/weights/EditActions.vue b/packages/health/resources/js/components/weights/EditActions.vue
+new file mode 100644
+index 0000000..6528dcf
+--- /dev/null
++++ b/packages/health/resources/js/components/weights/EditActions.vue
+@@ -0,0 +1,52 @@
++<script setup lang="ts">
++import { resourceKey, WeightResource } from '@/components/weights/weight';
++import ConfirmModal from '@coleus/support/components/ui/modal/ConfirmModal.vue';
++import { onErrorToast, onSuccessToast, ToastType } from '@coleus/support/lib/inertia';
++import { router } from '@inertiajs/vue3';
++import { inject, ref } from 'vue';
++
++const resource = inject(resourceKey) as WeightResource;
++
++const confirmingDuplicate = ref(false);
++const confirmingDelete = ref(false);
++
++function duplicateAsNow(): void {
++    router.post(
++        route('health.weights.duplicate', { weight: resource.data.id }),
++        {},
++        {
++            ...onSuccessToast(ToastType.STORE_SUCCESS),
++            ...onErrorToast(ToastType.ERROR),
++        },
++    );
++}
++
++function deleteWeight(): void {
++    router.delete(route('health.weights.destroy', { weight: resource.data.id }), {
++        ...onSuccessToast(ToastType.DELETE_SUCCESS),
++        ...onErrorToast(ToastType.ERROR),
++    });
++}
++</script>
++
++<template>
++    <div class="flex items-center gap-1">
++        <UiButton icon="i-lucide-copy" variant="ghost" color="neutral" @click="confirmingDuplicate = true">Duplicate as today</UiButton>
++        <UiButton icon="i-lucide-trash" variant="ghost" color="error" @click="confirmingDelete = true">Delete</UiButton>
++        <ConfirmModal
++            v-model:open="confirmingDuplicate"
++            title="Duplicate this weight as today?"
++            :description="`A new entry of ${resource.data.weight} ${resource.data.unit ?? ''} is saved, dated now. Unsaved changes on this page aren't copied.`"
++            confirm-label="Duplicate"
++            :destructive="false"
++            @confirm="duplicateAsNow"
++        />
++        <ConfirmModal
++            v-model:open="confirmingDelete"
++            title="Delete this weight?"
++            :description="`The entry from ${resource.data.date_string} is deleted.`"
++            confirm-label="Delete"
++            @confirm="deleteWeight"
++        />
++    </div>
++</template>
+diff --git a/packages/health/resources/js/components/weights/EditCard.vue b/packages/health/resources/js/components/weights/EditCard.vue
+index 31a72c0..3007c70 100644
+--- a/packages/health/resources/js/components/weights/EditCard.vue
++++ b/packages/health/resources/js/components/weights/EditCard.vue
+@@ -1,5 +1,6 @@
+ <script setup lang="ts">
+ import EditWeight from '@/components/weights/Edit.vue';
++import EditActions from '@/components/weights/EditActions.vue';
+ import { Link } from '@inertiajs/vue3';
+ import Header from '@coleus/support/components/card/Header.vue';
+ </script>
+@@ -8,6 +9,9 @@ import Header from '@coleus/support/components/card/Header.vue';
+     <UiCard>
+         <template #header>
+             <Header title="Update Weight">
++                <template #title-suffix>
++                    <EditActions />
++                </template>
+                 <Link :href="route('health.weights.index')">
+                     <UiButton trailing-icon="i-lucide-arrow-right" variant="ghost">All Weights</UiButton>
+                 </Link>
+diff --git a/packages/health/routes/web.php b/packages/health/routes/web.php
+index 5acb624..283683b 100644
+--- a/packages/health/routes/web.php
++++ b/packages/health/routes/web.php
+@@ -7,6 +7,7 @@
+ use Coleus\Health\Http\Controllers\SettingsController;
+ use Coleus\Health\Http\Controllers\ToothpasteController;
+ use Coleus\Health\Http\Controllers\WeightController;
++use Coleus\Health\Http\Controllers\WeightDuplicateController;
+ use Coleus\Health\Http\Controllers\CategoryController;
+ use Coleus\Health\Http\Controllers\WorkoutController;
+ use Illuminate\Support\Facades\Route;
+@@ -19,6 +20,7 @@
+     ->group(function () {
+         Route::get('/', DashboardController::class)->name('dashboard');
+         Route::resource('weights', WeightController::class)->except('show');
++        Route::post('weights/{weight}/duplicate', [WeightDuplicateController::class, 'store'])->name('weights.duplicate');
+         Route::resource('workouts', WorkoutController::class)->except('show');
+         Route::resource('categories', CategoryController::class)->except('show');
+         Route::resource('muscle-groups', MuscleGroupController::class)->except('show');
+diff --git a/packages/health/src/Http/Controllers/WeightDuplicateController.php b/packages/health/src/Http/Controllers/WeightDuplicateController.php
+new file mode 100644
+index 0000000..81abcfc
+--- /dev/null
++++ b/packages/health/src/Http/Controllers/WeightDuplicateController.php
+@@ -0,0 +1,18 @@
++<?php
++
++namespace Coleus\Health\Http\Controllers;
++
++use App\Http\Controllers\Controller;
++use Coleus\Health\Facades\Health;
++use Coleus\Health\Models\Weight;
++use Illuminate\Http\RedirectResponse;
++
++class WeightDuplicateController extends Controller
++{
++    public function store(Weight $weight): RedirectResponse
++    {
++        return to_route('health.weights.edit', [
++            'weight' => Health::weight()->duplicateAsNow($weight),
++        ]);
++    }
++}
+diff --git a/packages/health/src/Services/WeightService.php b/packages/health/src/Services/WeightService.php
+index 149c2a8..78d2fbe 100644
+--- a/packages/health/src/Services/WeightService.php
++++ b/packages/health/src/Services/WeightService.php
+@@ -21,4 +21,13 @@ public function default(): Weight
+ 
+         return $default;
+     }
++
++    public function duplicateAsNow(Weight $weight): Weight
++    {
++        $duplicate = $weight->replicate();
++        $duplicate->date = now();
++        $duplicate->save();
++
++        return $duplicate;
++    }
+ }
+diff --git a/packages/health/tests/Feature/WeightTest.php b/packages/health/tests/Feature/WeightTest.php
+index 7910bc7..ef835b7 100644
+--- a/packages/health/tests/Feature/WeightTest.php
++++ b/packages/health/tests/Feature/WeightTest.php
+@@ -37,6 +37,31 @@
+     $this->assertDatabaseCount(app(Weight::class)->getTable(), 1);
+ });
+ 
++test('weight duplicate copies the weight into a new entry dated now', function () {
++    $this->freezeTime();
++    $weight = Weight::factory()->create(['date' => now()->subMonth()]);
++
++    $response = $this->post(route('health.weights.duplicate', ['weight' => $weight]));
++
++    $duplicate = Weight::query()->whereKeyNot($weight->getKey())->sole();
++    $response->assertRedirect(route('health.weights.edit', ['weight' => $duplicate]));
++    expect($duplicate)
++        ->weight->toEqual($weight->weight)
++        ->unit->toBe($weight->unit)
++        ->and($duplicate->date->equalTo(now()))->toBeTrue()
++        ->and($weight->fresh()->date->equalTo(now()->subMonth()))->toBeTrue();
++});
++
++test('weight duplicate of another user\'s weight is not found', function () {
++    $currentUser = auth()->user();
++    $this->actingAs(HealthUser::factory()->create());
++    $foreignWeight = Weight::factory()->create();
++    $this->actingAs($currentUser);
++
++    $this->post(route('health.weights.duplicate', ['weight' => $foreignWeight]))->assertNotFound();
++    $this->assertDatabaseCount(app(Weight::class)->getTable(), 1);
++});
++
+ test('weight delete works', function () {
+     $weight = Weight::factory()->create();
+     $response = $this->delete(route('health.weights.destroy', ['weight' => $weight]));

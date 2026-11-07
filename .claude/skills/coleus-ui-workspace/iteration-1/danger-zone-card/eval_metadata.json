@@ -1,0 +1,11 @@
+{
+  "eval_name": "danger-zone-card",
+  "prompt": "On the health weight edit page, add a way to delete the weight from the edit page itself, and a 'duplicate as today' button that copies the weight to a new entry dated now. Both should ask before doing anything.",
+  "assertions": [
+    "The weight edit page gets a second UiCard below the edit card, with a support card/Header title",
+    "Both the delete and the duplicate actions are confirmed through support ConfirmModal, not a bespoke UiModal",
+    "The delete and duplicate visits spread onSuccessToast and onErrorToast from support lib/inertia",
+    "Duplicating is implemented on the backend (route, controller action, service method) and creates a new weight dated now",
+    "The edit page still renders inside HealthLayout and the existing EditCard is kept"
+  ]
+}

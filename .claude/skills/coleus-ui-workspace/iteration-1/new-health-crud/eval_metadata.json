@@ -1,0 +1,13 @@
+{
+  "eval_name": "new-health-crud",
+  "prompt": "Add supplements tracking to the health package: I want to log each supplement I take with a name, a dose (number), a unit (mg, g, IU, ml) and when I took it. Give me the full list/create/edit/delete UI for it, wired into the health sidebar.",
+  "assertions": [
+    "The Vue file set exists: pages/supplements/{Index,Create,Edit}.vue and components/supplements/{TableCard,Table,TableActions,CreateCard,EditCard,Create,Edit,Form}.vue plus supplement.ts",
+    "TableCard uses support card/Header with a \"New\" button, and a footer with MetaInformation and Pagination",
+    "Form.vue uses FormKit fields, with the unit select fed by an injected option list prop",
+    "Create.vue and Edit.vue use support form/Form.vue with @formkit/inertia useForm and onSuccessToast/onErrorToast",
+    "The controller renders supplements/Index with a collection prop and Create/Edit with a resource prop, and store redirects to the edit page",
+    "A Supplements link is added to the health sidebar navigation",
+    "No new file imports OptionCollection from the nonexistent @/types module"
+  ]
+}

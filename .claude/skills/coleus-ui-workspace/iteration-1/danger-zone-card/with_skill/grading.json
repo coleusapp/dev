@@ -1,0 +1,35 @@
+{
+  "expectations": [
+    {
+      "text": "The weight edit page gets a second UiCard below the edit card, with a support card/Header title",
+      "passed": true,
+      "evidence": "New ActionsCard.vue (UiCard + support Header title=\"Actions\") stacked under EditCard in pages/weights/Edit.vue"
+    },
+    {
+      "text": "Both the delete and the duplicate actions are confirmed through support ConfirmModal, not a bespoke UiModal",
+      "passed": true,
+      "evidence": "Both actions open support ConfirmModal; no UiModal"
+    },
+    {
+      "text": "The delete and duplicate visits spread onSuccessToast and onErrorToast from support lib/inertia",
+      "passed": true,
+      "evidence": "Duplicate uses STORE_SUCCESS, delete DELETE_SUCCESS, both with onErrorToast"
+    },
+    {
+      "text": "Duplicating is implemented on the backend (route, controller action, service method) and creates a new weight dated now",
+      "passed": true,
+      "evidence": "POST health.weights.duplicate route, DuplicateWeightController@store, WeightService::duplicate() dating now in user timezone"
+    },
+    {
+      "text": "The edit page still renders inside HealthLayout and the existing EditCard is kept",
+      "passed": true,
+      "evidence": "Edit page renders <HealthLayout class=\"flex flex-col gap-2\"> with EditCard and ActionsCard"
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 0,
+    "total": 5,
+    "pass_rate": 1.0
+  }
+}

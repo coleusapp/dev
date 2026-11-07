@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: new-health-crud
+expected_outcome: |
+  A complete supplements resource in health (migration, model, Data, service, request, resource, controller, routes) and the Vue file set matching weights/muscleGroups: pages, TableCard with pagination, Table, TableActions, Create/Edit cards and FormKit Form with an injected unit option list, toasts, and a sidebar link.

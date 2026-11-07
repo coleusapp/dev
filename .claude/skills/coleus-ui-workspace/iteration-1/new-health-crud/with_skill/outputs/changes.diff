@@ -1,0 +1,926 @@
+diff --git a/packages/health/CLAUDE.md b/packages/health/CLAUDE.md
+index be55eb8..ae5bd0d 100644
+--- a/packages/health/CLAUDE.md
++++ b/packages/health/CLAUDE.md
+@@ -23,6 +23,7 @@ ## Migrations
+ | `create_weights_table` | `health_weights` | `Weight` | `WeightFactory` |
+ | `create_oral_cares_table` | `health_oral_cares` | `OralCare` | `OralCareFactory` |
+ | `create_toothpastes_table` | `health_toothpastes` | `Toothpaste` | `ToothpasteFactory` |
++| `create_supplements_table` | `health_supplements` | `Supplement` | `SupplementFactory` |
+ | `create_exercise_muscle_groups_table` | `health_exercise_muscle_group` | `ExerciseMuscleGroup` | `ExerciseMuscleGroupFactory` |
+ | `create_category_exercises_table` | `health_category_exercise` | none (pure pivot) | — |
+ | `create_exercise_workout_table` | `health_exercise_workout` | none (withPivot) | — |
+@@ -38,6 +39,7 @@ ### Standalone Models
+ - **Weight** — `HasUser`, `SoftDeletes`; stores body weight with unit
+ - **OralCare** — `HasUser`, `SoftDeletes`; brushed/flossed/fluoride flags, duration in minutes
+ - **Toothpaste** — `SoftDeletes`; brand name only
++- **Supplement** — `HasUser`, `SoftDeletes`; one intake: `name`, `dose` (float), `unit` (`DoseUnit`), `taken_at` (`TimezoneCast`); listed newest `taken_at` first (`SupplementService::defaultQuery()`)
+ 
+ ### Pivot Models
+ - **ExerciseMuscleGroup** — extends `HealthPivotDefaults`; no soft deletes
+@@ -56,6 +58,7 @@ ## Enums
+ - `DistanceEnum` — `kilometer`, `meter`, `mile`
+ - `DurationEnum` — `second`, `minute`, `hour`
+ - `CalorieEnum` — `kcal`, `kj`
++- `DoseUnit` — `mg`, `g`, `IU`, `ml` (PascalCase cases, no `Enum` suffix, per the root CLAUDE.md)
+ 
+ ## Factories
+ All factories use realistic data — no `faker->word()` or lorem ipsum for names:
+@@ -66,6 +69,7 @@ ## Factories
+ - **Weight** — unit-aware range (50–120 kg / 110–265 lbs), dates within last 2 years
+ - **OralCare** — duration 1–5 minutes, dates within last year
+ - **Workout** — dates within last 2 years
++- **Supplement** — 14 real supplements, each with its usual unit and doses, taken within the last 3 months
+ - **ExerciseMuscleGroup** — creates Exercise + MuscleGroup via sub-factories
+ 
+ ## Settings
+@@ -81,5 +85,6 @@ ## Inertia / Frontend
+ - Pages live in `resources/js/pages/`
+ - Components live in `resources/js/components/{entity}/`
+ - Layout: `HealthLayout.vue`
++- The Health sidebar menu that is actually rendered is the Health entry in support's `layouts/AppLayout.vue`; `components/Aside.vue` is not mounted anywhere but is kept in sync with it
+ - `app.ts` wraps the root render with `resolveComponent('UiApp')` — do not change this
+ - Vite config at `vite.config.ts`; CSS entry at `resources/css/app.css`
+diff --git a/packages/health/database/factories/SupplementFactory.php b/packages/health/database/factories/SupplementFactory.php
+new file mode 100644
+index 0000000..f1d0577
+--- /dev/null
++++ b/packages/health/database/factories/SupplementFactory.php
+@@ -0,0 +1,42 @@
++<?php
++
++namespace Coleus\Health\Database\Factories;
++
++use Coleus\Health\Enums\DoseUnit;
++use Coleus\Health\Models\Supplement;
++use Illuminate\Database\Eloquent\Factories\Factory;
++
++class SupplementFactory extends Factory
++{
++    protected $model = Supplement::class;
++
++    /** @var array<string, array{unit: DoseUnit, doses: array<int, float>}> */
++    protected array $supplements = [
++        'Vitamin D3' => ['unit' => DoseUnit::InternationalUnit, 'doses' => [1000, 2000, 5000]],
++        'Vitamin C' => ['unit' => DoseUnit::Milligram, 'doses' => [250, 500, 1000]],
++        'Vitamin B12' => ['unit' => DoseUnit::Milligram, 'doses' => [0.5, 1]],
++        'Magnesium Glycinate' => ['unit' => DoseUnit::Milligram, 'doses' => [200, 300, 400]],
++        'Zinc' => ['unit' => DoseUnit::Milligram, 'doses' => [10, 15, 25]],
++        'Iron' => ['unit' => DoseUnit::Milligram, 'doses' => [18, 27, 65]],
++        'Omega-3 Fish Oil' => ['unit' => DoseUnit::Milligram, 'doses' => [1000, 2000]],
++        'Creatine Monohydrate' => ['unit' => DoseUnit::Gram, 'doses' => [3, 5]],
++        'Whey Protein' => ['unit' => DoseUnit::Gram, 'doses' => [25, 30]],
++        'Collagen Peptides' => ['unit' => DoseUnit::Gram, 'doses' => [10, 20]],
++        'Psyllium Husk' => ['unit' => DoseUnit::Gram, 'doses' => [5, 10]],
++        'Liquid Vitamin E' => ['unit' => DoseUnit::InternationalUnit, 'doses' => [200, 400]],
++        'Cod Liver Oil' => ['unit' => DoseUnit::Milliliter, 'doses' => [5, 10]],
++        'Elderberry Syrup' => ['unit' => DoseUnit::Milliliter, 'doses' => [10, 15]],
++    ];
++
++    public function definition(): array
++    {
++        $name = $this->faker->randomElement(array_keys($this->supplements));
++
++        return [
++            'name' => $name,
++            'dose' => $this->faker->randomElement($this->supplements[$name]['doses']),
++            'unit' => $this->supplements[$name]['unit']->value,
++            'taken_at' => $this->faker->dateTimeBetween('-3 months', 'now'),
++        ];
++    }
++}
+diff --git a/packages/health/database/migrations/2026_11_07_120526_create_supplements_table.php b/packages/health/database/migrations/2026_11_07_120526_create_supplements_table.php
+new file mode 100644
+index 0000000..be981b2
+--- /dev/null
++++ b/packages/health/database/migrations/2026_11_07_120526_create_supplements_table.php
+@@ -0,0 +1,26 @@
++<?php
++
++use Illuminate\Database\Migrations\Migration;
++use Illuminate\Database\Schema\Blueprint;
++use Illuminate\Support\Facades\Schema;
++
++return new class extends Migration
++{
++    public function up(): void
++    {
++        Schema::create(config('health.table_prefix').'supplements', function (Blueprint $table) {
++            $table->id();
++            $table->string('name');
++            $table->double('dose');
++            $table->string('unit');
++            $table->timestamp('taken_at');
++            $table->timestamps();
++            $table->softDeletes();
++        });
++    }
++
++    public function down(): void
++    {
++        Schema::dropIfExists(config('health.table_prefix').'supplements');
++    }
++};
+diff --git a/packages/health/resources/js/components/Aside.vue b/packages/health/resources/js/components/Aside.vue
+index 6935b54..642568f 100644
+--- a/packages/health/resources/js/components/Aside.vue
++++ b/packages/health/resources/js/components/Aside.vue
+@@ -70,7 +70,15 @@ const links = [
+                     to: route('health.toothpastes.index', [], false),
+                 }
+             ]
+-        }
++        },
++        {
++            label: 'Supplements',
++            icon: 'i-lucide-pill',
++            to: route('health.supplements.index', [], false),
++            onSelect: () => {
++                open.value = false;
++            },
++        },
+     ],
+ ] satisfies NavigationMenuItem[][];
+ </script>
+diff --git a/packages/health/resources/js/components/supplements/Create.vue b/packages/health/resources/js/components/supplements/Create.vue
+new file mode 100644
+index 0000000..7b4f10a
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/Create.vue
+@@ -0,0 +1,31 @@
++<script setup lang="ts">
++import SupplementForm from '@/components/supplements/Form.vue';
++import { resourceKey, SupplementRequest, SupplementResource } from '@/components/supplements/supplement';
++import Form from '@coleus/support/components/form/Form.vue';
++import { onErrorToast, onSuccessToast, ToastType } from '@coleus/support/lib/inertia';
++import { useForm } from '@formkit/inertia';
++import { inject } from 'vue';
++
++const resource = inject(resourceKey) as SupplementResource;
++
++const form = useForm<SupplementRequest>({
++    name: resource.data.name,
++    dose: resource.data.dose,
++    unit: resource.data.unit,
++    taken_at: resource.data.taken_at,
++});
++
++const submit = () =>
++    form.post(route('health.supplements.store'), {
++        ...onSuccessToast(ToastType.STORE_SUCCESS),
++        ...onErrorToast(ToastType.ERROR),
++    });
++</script>
++
++<template>
++    <Form :form="form" :submit="submit">
++        <template #default="{ value }">
++            <SupplementForm :value="value as SupplementRequest" />
++        </template>
++    </Form>
++</template>
+diff --git a/packages/health/resources/js/components/supplements/CreateCard.vue b/packages/health/resources/js/components/supplements/CreateCard.vue
+new file mode 100644
+index 0000000..58d255d
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/CreateCard.vue
+@@ -0,0 +1,18 @@
++<script setup lang="ts">
++import CreateSupplement from '@/components/supplements/Create.vue';
++import Header from '@coleus/support/components/card/Header.vue';
++import { Link } from '@inertiajs/vue3';
++</script>
++
++<template>
++    <UiCard>
++        <template #header>
++            <Header title="New Supplement">
++                <Link :href="route('health.supplements.index')">
++                    <UiButton trailing-icon="i-lucide-arrow-right" variant="ghost">All Supplements</UiButton>
++                </Link>
++            </Header>
++        </template>
++        <CreateSupplement />
++    </UiCard>
++</template>
+diff --git a/packages/health/resources/js/components/supplements/Edit.vue b/packages/health/resources/js/components/supplements/Edit.vue
+new file mode 100644
+index 0000000..2a15404
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/Edit.vue
+@@ -0,0 +1,31 @@
++<script setup lang="ts">
++import SupplementForm from '@/components/supplements/Form.vue';
++import { resourceKey, SupplementRequest, SupplementResource } from '@/components/supplements/supplement';
++import Form from '@coleus/support/components/form/Form.vue';
++import { onErrorToast, onSuccessToast, ToastType } from '@coleus/support/lib/inertia';
++import { useForm } from '@formkit/inertia';
++import { inject } from 'vue';
++
++const resource = inject(resourceKey) as SupplementResource;
++
++const form = useForm<SupplementRequest>({
++    name: resource.data.name,
++    dose: resource.data.dose,
++    unit: resource.data.unit,
++    taken_at: resource.data.taken_at,
++});
++
++const submit = () =>
++    form.patch(route('health.supplements.update', { supplement: resource.data.id }), {
++        ...onSuccessToast(ToastType.UPDATE_SUCCESS),
++        ...onErrorToast(ToastType.ERROR),
++    });
++</script>
++
++<template>
++    <Form :form="form" :submit="submit">
++        <template #default="{ value }">
++            <SupplementForm :value="value as SupplementRequest" />
++        </template>
++    </Form>
++</template>
+diff --git a/packages/health/resources/js/components/supplements/EditCard.vue b/packages/health/resources/js/components/supplements/EditCard.vue
+new file mode 100644
+index 0000000..f831ad6
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/EditCard.vue
+@@ -0,0 +1,18 @@
++<script setup lang="ts">
++import EditSupplement from '@/components/supplements/Edit.vue';
++import Header from '@coleus/support/components/card/Header.vue';
++import { Link } from '@inertiajs/vue3';
++</script>
++
++<template>
++    <UiCard>
++        <template #header>
++            <Header title="Update Supplement">
++                <Link :href="route('health.supplements.index')">
++                    <UiButton trailing-icon="i-lucide-arrow-right" variant="ghost">All Supplements</UiButton>
++                </Link>
++            </Header>
++        </template>
++        <EditSupplement />
++    </UiCard>
++</template>
+diff --git a/packages/health/resources/js/components/supplements/Form.vue b/packages/health/resources/js/components/supplements/Form.vue
+new file mode 100644
+index 0000000..d260165
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/Form.vue
+@@ -0,0 +1,20 @@
++<script setup lang="ts">
++import { doseUnitsKey, OptionCollection, SupplementRequest } from '@/components/supplements/supplement';
++import { FormKit } from '@formkit/vue';
++import { inject } from 'vue';
++
++defineProps<{
++    value: SupplementRequest;
++}>();
++
++const doseUnits = inject(doseUnitsKey) as OptionCollection;
++</script>
++
++<template>
++    <FormKit type="text" name="name" label="Name" validation="required|length:0,255" />
++    <div class="flex items-end gap-2">
++        <FormKit type="number" name="dose" label="Dose" validation="required|number" step="any" min="0" outer-class="grow" />
++        <FormKit type="select" name="unit" label="Unit" :options="doseUnits?.data" validation="required" wrapper-class="!mb-0" outer-class="grow-0" />
++    </div>
++    <FormKit type="datetime-local" name="taken_at" label="Taken At" validation="required" />
++</template>
+diff --git a/packages/health/resources/js/components/supplements/Table.vue b/packages/health/resources/js/components/supplements/Table.vue
+new file mode 100644
+index 0000000..b431d98
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/Table.vue
+@@ -0,0 +1,34 @@
++<script setup lang="ts">
++import TableActions from '@/components/supplements/TableActions.vue';
++import type { SupplementCollection, SupplementData } from '@/components/supplements/supplement';
++import type { TableColumn } from '@nuxt/ui';
++import { h } from 'vue';
++
++defineProps<{
++    collection: SupplementCollection;
++}>();
++
++const columns: TableColumn<SupplementData>[] = [
++    {
++        accessorKey: 'taken_at_for_humans',
++        header: 'Taken',
++    },
++    {
++        accessorKey: 'name',
++        header: 'Name',
++    },
++    {
++        accessorKey: 'dose',
++        header: 'Dose',
++        cell: ({ row }) => `${row.original.dose} ${row.original.unit}`,
++    },
++    {
++        id: 'actions',
++        cell: ({ row }) => h(TableActions, { supplementId: row.original.id }),
++    },
++];
++</script>
++
++<template>
++    <UiTable :data="collection?.data" :columns="columns" />
++</template>
+diff --git a/packages/health/resources/js/components/supplements/TableActions.vue b/packages/health/resources/js/components/supplements/TableActions.vue
+new file mode 100644
+index 0000000..773c600
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/TableActions.vue
+@@ -0,0 +1,15 @@
++<script setup lang="ts">
++import DeleteAction from '@coleus/support/components/table/DeleteAction.vue';
++import EditAction from '@coleus/support/components/table/EditAction.vue';
++
++defineProps<{
++    supplementId: number | string;
++}>();
++</script>
++
++<template>
++    <div class="flex items-center justify-end">
++        <EditAction :href="route('health.supplements.edit', { supplement: supplementId })" />
++        <DeleteAction :href="route('health.supplements.destroy', { supplement: supplementId })" />
++    </div>
++</template>
+diff --git a/packages/health/resources/js/components/supplements/TableCard.vue b/packages/health/resources/js/components/supplements/TableCard.vue
+new file mode 100644
+index 0000000..89804e4
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/TableCard.vue
+@@ -0,0 +1,31 @@
++<script setup lang="ts">
++import SupplementTable from '@/components/supplements/Table.vue';
++import { SupplementCollection } from '@/components/supplements/supplement';
++import Header from '@coleus/support/components/card/Header.vue';
++import MetaInformation from '@coleus/support/components/table/MetaInformation.vue';
++import Pagination from '@coleus/support/components/table/Pagination.vue';
++import { Link } from '@inertiajs/vue3';
++
++defineProps<{
++    collection: SupplementCollection;
++}>();
++</script>
++
++<template>
++    <UiCard>
++        <template #header>
++            <Header title="Supplements">
++                <Link :href="route('health.supplements.create')">
++                    <UiButton icon="lucide-plus">New</UiButton>
++                </Link>
++            </Header>
++        </template>
++        <SupplementTable :collection="collection" />
++        <template #footer>
++            <div class="flex items-center justify-between">
++                <MetaInformation :meta="collection.meta" />
++                <Pagination :meta="collection.meta" />
++            </div>
++        </template>
++    </UiCard>
++</template>
+diff --git a/packages/health/resources/js/components/supplements/supplement.ts b/packages/health/resources/js/components/supplements/supplement.ts
+new file mode 100644
+index 0000000..91a6595
+--- /dev/null
++++ b/packages/health/resources/js/components/supplements/supplement.ts
+@@ -0,0 +1,20 @@
++import { Collection, Request, Resource } from '@coleus/support/types/resource';
++import type { InjectionKey } from 'vue';
++
++export type OptionCollection = { data: { label: string; value: string | number | null }[] };
++
++export type SupplementData = {
++    id: number;
++    name: string | null;
++    dose: number | null;
++    unit: string | null;
++    taken_at: string | null;
++    taken_at_for_humans: string | null;
++};
++
++export type SupplementResource = Resource<SupplementData>;
++export type SupplementRequest = Request<Omit<SupplementData, 'taken_at_for_humans'>>;
++export type SupplementCollection = Collection<SupplementData>;
++
++export const resourceKey = Symbol() as InjectionKey<SupplementResource>;
++export const doseUnitsKey = Symbol() as InjectionKey<OptionCollection>;
+diff --git a/packages/health/resources/js/pages/supplements/Create.vue b/packages/health/resources/js/pages/supplements/Create.vue
+new file mode 100644
+index 0000000..1f1e617
+--- /dev/null
++++ b/packages/health/resources/js/pages/supplements/Create.vue
+@@ -0,0 +1,20 @@
++<script setup lang="ts">
++import CreateCard from '@/components/supplements/CreateCard.vue';
++import { doseUnitsKey, OptionCollection, resourceKey, SupplementResource } from '@/components/supplements/supplement';
++import HealthLayout from '@/layouts/HealthLayout.vue';
++import { provide } from 'vue';
++
++const props = defineProps<{
++    resource: SupplementResource;
++    dose_units: OptionCollection;
++}>();
++
++provide(resourceKey, props.resource);
++provide(doseUnitsKey, props.dose_units);
++</script>
++
++<template>
++    <HealthLayout>
++        <CreateCard />
++    </HealthLayout>
++</template>
+diff --git a/packages/health/resources/js/pages/supplements/Edit.vue b/packages/health/resources/js/pages/supplements/Edit.vue
+new file mode 100644
+index 0000000..d6e037c
+--- /dev/null
++++ b/packages/health/resources/js/pages/supplements/Edit.vue
+@@ -0,0 +1,20 @@
++<script setup lang="ts">
++import EditCard from '@/components/supplements/EditCard.vue';
++import { doseUnitsKey, OptionCollection, resourceKey, SupplementResource } from '@/components/supplements/supplement';
++import HealthLayout from '@/layouts/HealthLayout.vue';
++import { provide } from 'vue';
++
++const props = defineProps<{
++    resource: SupplementResource;
++    dose_units: OptionCollection;
++}>();
++
++provide(resourceKey, props.resource);
++provide(doseUnitsKey, props.dose_units);
++</script>
++
++<template>
++    <HealthLayout>
++        <EditCard />
++    </HealthLayout>
++</template>
+diff --git a/packages/health/resources/js/pages/supplements/Index.vue b/packages/health/resources/js/pages/supplements/Index.vue
+new file mode 100644
+index 0000000..8aba519
+--- /dev/null
++++ b/packages/health/resources/js/pages/supplements/Index.vue
+@@ -0,0 +1,15 @@
++<script setup lang="ts">
++import TableCard from '@/components/supplements/TableCard.vue';
++import { SupplementCollection } from '@/components/supplements/supplement';
++import HealthLayout from '@/layouts/HealthLayout.vue';
++
++defineProps<{
++    collection: SupplementCollection;
++}>();
++</script>
++
++<template>
++    <HealthLayout>
++        <TableCard :collection="collection" />
++    </HealthLayout>
++</template>
+diff --git a/packages/health/routes/web.php b/packages/health/routes/web.php
+index 5acb624..9d1c3d4 100644
+--- a/packages/health/routes/web.php
++++ b/packages/health/routes/web.php
+@@ -5,6 +5,7 @@
+ use Coleus\Health\Http\Controllers\MuscleGroupController;
+ use Coleus\Health\Http\Controllers\OralCareController;
+ use Coleus\Health\Http\Controllers\SettingsController;
++use Coleus\Health\Http\Controllers\SupplementController;
+ use Coleus\Health\Http\Controllers\ToothpasteController;
+ use Coleus\Health\Http\Controllers\WeightController;
+ use Coleus\Health\Http\Controllers\CategoryController;
+@@ -25,6 +26,7 @@
+         Route::resource('exercises', ExerciseController::class)->except('show');
+         Route::resource('oral-cares', OralCareController::class)->except('show');
+         Route::resource('toothpastes', ToothpasteController::class)->except('show');
++        Route::resource('supplements', SupplementController::class)->except('show');
+         Route::get('settings', [SettingsController::class, 'general'])->name('settings.general');
+         Route::post('settings', [SettingsController::class, 'save'])->name('settings.save');
+     });
+diff --git a/packages/health/src/Data/SupplementData.php b/packages/health/src/Data/SupplementData.php
+new file mode 100644
+index 0000000..46d02c5
+--- /dev/null
++++ b/packages/health/src/Data/SupplementData.php
+@@ -0,0 +1,18 @@
++<?php
++
++namespace Coleus\Health\Data;
++
++use Coleus\Health\Enums\DoseUnit;
++use Spatie\LaravelData\Data;
++
++class SupplementData extends Data
++{
++    public function __construct(
++        public string $name,
++        public float $dose,
++        public DoseUnit $unit,
++        public string $taken_at,
++    ) {
++        //
++    }
++}
+diff --git a/packages/health/src/Enums/DoseUnit.php b/packages/health/src/Enums/DoseUnit.php
+new file mode 100644
+index 0000000..e869eec
+--- /dev/null
++++ b/packages/health/src/Enums/DoseUnit.php
+@@ -0,0 +1,18 @@
++<?php
++
++namespace Coleus\Health\Enums;
++
++use Coleus\Support\Contracts\HasLabel;
++
++enum DoseUnit: string implements HasLabel
++{
++    case Milligram = 'mg';
++    case Gram = 'g';
++    case InternationalUnit = 'IU';
++    case Milliliter = 'ml';
++
++    public function getLabel(): string
++    {
++        return $this->value;
++    }
++}
+diff --git a/packages/health/src/Health.php b/packages/health/src/Health.php
+index 031c717..828f3c4 100644
+--- a/packages/health/src/Health.php
++++ b/packages/health/src/Health.php
+@@ -6,6 +6,7 @@
+ use Coleus\Health\Services\ExerciseService;
+ use Coleus\Health\Services\MuscleGroupService;
+ use Coleus\Health\Services\OralCareService;
++use Coleus\Health\Services\SupplementService;
+ use Coleus\Health\Services\ToothpasteService;
+ use Coleus\Health\Services\WeightService;
+ use Coleus\Health\Services\WorkoutService;
+@@ -32,6 +33,11 @@ public static function oralCare(): OralCareService
+         return new OralCareService();
+     }
+ 
++    public static function supplement(): SupplementService
++    {
++        return new SupplementService();
++    }
++
+     public static function toothpaste(): ToothpasteService
+     {
+         return new ToothpasteService();
+diff --git a/packages/health/src/Http/Controllers/SupplementController.php b/packages/health/src/Http/Controllers/SupplementController.php
+new file mode 100644
+index 0000000..e305f8e
+--- /dev/null
++++ b/packages/health/src/Http/Controllers/SupplementController.php
+@@ -0,0 +1,61 @@
++<?php
++
++namespace Coleus\Health\Http\Controllers;
++
++use App\Http\Controllers\Controller;
++use Coleus\Health\Enums\DoseUnit;
++use Coleus\Health\Facades\Health;
++use Coleus\Health\Http\Requests\SupplementRequest;
++use Coleus\Health\Http\Resources\SupplementResource;
++use Coleus\Health\Models\Supplement;
++use Coleus\Support\Resources\EnumResource;
++use Illuminate\Http\RedirectResponse;
++use Inertia\Inertia;
++use Inertia\Response;
++
++class SupplementController extends Controller
++{
++    public function index(): Response
++    {
++        return Inertia::render('supplements/Index', [
++            'collection' => SupplementResource::collection(Health::supplement()->index()),
++        ]);
++    }
++
++    public function create(): Response
++    {
++        return Inertia::render('supplements/Create', [
++            'resource' => SupplementResource::make(Health::supplement()->default()),
++            'dose_units' => EnumResource::collectionWithNull(DoseUnit::cases()),
++        ]);
++    }
++
++    public function store(SupplementRequest $request): RedirectResponse
++    {
++        return to_route('health.supplements.edit', [
++            'supplement' => Health::supplement()->store($request->validated()),
++        ]);
++    }
++
++    public function edit(Supplement $supplement): Response
++    {
++        return Inertia::render('supplements/Edit', [
++            'resource' => SupplementResource::make($supplement),
++            'dose_units' => EnumResource::collectionWithNull(DoseUnit::cases()),
++        ]);
++    }
++
++    public function update(SupplementRequest $request, Supplement $supplement): RedirectResponse
++    {
++        Health::supplement()->update($supplement, $request->validated());
++
++        return to_route('health.supplements.edit', ['supplement' => $supplement]);
++    }
++
++    public function destroy(Supplement $supplement): RedirectResponse
++    {
++        Health::supplement()->destroy($supplement);
++
++        return to_route('health.supplements.index');
++    }
++}
+diff --git a/packages/health/src/Http/Requests/SupplementRequest.php b/packages/health/src/Http/Requests/SupplementRequest.php
+new file mode 100644
+index 0000000..5ac26e1
+--- /dev/null
++++ b/packages/health/src/Http/Requests/SupplementRequest.php
+@@ -0,0 +1,26 @@
++<?php
++
++namespace Coleus\Health\Http\Requests;
++
++use Coleus\Health\Enums\DoseUnit;
++use Illuminate\Foundation\Http\FormRequest;
++use Illuminate\Validation\Rule;
++
++class SupplementRequest extends FormRequest
++{
++    public function authorize(): bool
++    {
++        return true;
++    }
++
++    /** @return array<string, array<int, mixed>> */
++    public function rules(): array
++    {
++        return [
++            'name' => ['required', 'string', 'max:255'],
++            'dose' => ['required', 'numeric', 'gt:0'],
++            'unit' => ['required', Rule::enum(DoseUnit::class)],
++            'taken_at' => ['required', 'date'],
++        ];
++    }
++}
+diff --git a/packages/health/src/Http/Resources/SupplementResource.php b/packages/health/src/Http/Resources/SupplementResource.php
+new file mode 100644
+index 0000000..48b1a34
+--- /dev/null
++++ b/packages/health/src/Http/Resources/SupplementResource.php
+@@ -0,0 +1,25 @@
++<?php
++
++namespace Coleus\Health\Http\Resources;
++
++use Coleus\Health\Models\Supplement;
++use Illuminate\Http\Request;
++use Illuminate\Http\Resources\Json\JsonResource;
++
++/**
++ * @mixin Supplement
++ */
++class SupplementResource extends JsonResource
++{
++    public function toArray(Request $request): array
++    {
++        return [
++            'id' => $this->id,
++            'name' => $this->name,
++            'dose' => $this->dose,
++            'unit' => $this->unit?->value,
++            'taken_at' => $this->taken_at?->format('Y-m-d\TH:i'),
++            'taken_at_for_humans' => $this->taken_at?->diffForHumans(),
++        ];
++    }
++}
+diff --git a/packages/health/src/Models/Supplement.php b/packages/health/src/Models/Supplement.php
+new file mode 100644
+index 0000000..496d25e
+--- /dev/null
++++ b/packages/health/src/Models/Supplement.php
+@@ -0,0 +1,48 @@
++<?php
++
++namespace Coleus\Health\Models;
++
++use Coleus\Health\Casts\TimezoneCast;
++use Coleus\Health\Database\Factories\SupplementFactory;
++use Coleus\Health\Enums\DoseUnit;
++use Coleus\Health\HealthModelDefaults;
++use Coleus\Users\Concerns\HasUser;
++use Coleus\Users\Models\Scopes\UserScope;
++use Illuminate\Database\Eloquent\Attributes\ScopedBy;
++use Illuminate\Database\Eloquent\Factories\HasFactory;
++use Illuminate\Database\Eloquent\SoftDeletes;
++use Illuminate\Support\Carbon;
++
++/**
++ * @property int $id
++ * @property string $name
++ * @property float $dose
++ * @property DoseUnit $unit
++ * @property Carbon $taken_at
++ * @property Carbon|null $created_at
++ * @property Carbon|null $updated_at
++ * @property Carbon|null $deleted_at
++ */
++#[ScopedBy([UserScope::class])]
++class Supplement extends HealthModelDefaults
++{
++    /** @uses \Coleus\Health\Database\Factories\SupplementFactory */
++    use HasFactory;
++
++    use HasUser;
++    use SoftDeletes;
++
++    public function casts(): array
++    {
++        return [
++            'dose' => 'float',
++            'unit' => DoseUnit::class,
++            'taken_at' => TimezoneCast::class,
++        ];
++    }
++
++    protected static function newFactory(): SupplementFactory
++    {
++        return SupplementFactory::new();
++    }
++}
+diff --git a/packages/health/src/Services/SupplementService.php b/packages/health/src/Services/SupplementService.php
+new file mode 100644
+index 0000000..ebbf3dd
+--- /dev/null
++++ b/packages/health/src/Services/SupplementService.php
+@@ -0,0 +1,33 @@
++<?php
++
++namespace Coleus\Health\Services;
++
++use Coleus\Health\Data\SupplementData;
++use Coleus\Health\Enums\DoseUnit;
++use Coleus\Health\Facades\Settings;
++use Coleus\Health\Models\Supplement;
++use Coleus\Support\Services\Service;
++use Illuminate\Database\Eloquent\Builder;
++
++class SupplementService extends Service
++{
++    protected $model = Supplement::class;
++
++    protected $data = SupplementData::class;
++
++    /** @return Builder<Supplement> */
++    public function defaultQuery(): Builder
++    {
++        return Supplement::query()
++            ->orderByDesc('taken_at')
++            ->orderByDesc('id');
++    }
++
++    public function default(): Supplement
++    {
++        return new Supplement([
++            'unit' => DoseUnit::Milligram,
++            'taken_at' => now(Settings::get('general.timezone', 'UTC')),
++        ]);
++    }
++}
+diff --git a/packages/health/tests/Feature/SupplementTest.php b/packages/health/tests/Feature/SupplementTest.php
+new file mode 100644
+index 0000000..e4adbe2
+--- /dev/null
++++ b/packages/health/tests/Feature/SupplementTest.php
+@@ -0,0 +1,101 @@
++<?php
++
++use Coleus\Health\Models\HealthUser;
++use Coleus\Health\Models\Supplement;
++use Symfony\Component\HttpFoundation\Response;
++
++beforeEach(function () {
++    $this->user = HealthUser::factory()->create();
++
++    $this->actingAs($this->user);
++});
++
++test('supplements index works', function () {
++    Supplement::factory(3)->create();
++
++    $response = $this->get(route('health.supplements.index'));
++
++    $response->assertStatus(Response::HTTP_OK);
++});
++
++test('supplements create works', function () {
++    $response = $this->get(route('health.supplements.create'));
++
++    $response->assertStatus(Response::HTTP_OK);
++});
++
++test('supplements store works', function () {
++    $response = $this->post(route('health.supplements.store'), [
++        'name' => 'Vitamin D3',
++        'dose' => 2000,
++        'unit' => 'IU',
++        'taken_at' => '2026-11-07T08:30',
++    ]);
++
++    $supplement = Supplement::sole();
++
++    $response->assertRedirect(route('health.supplements.edit', ['supplement' => $supplement]));
++    $this->assertDatabaseHas($supplement->getTable(), [
++        'name' => 'Vitamin D3',
++        'dose' => 2000,
++        'unit' => 'IU',
++    ]);
++});
++
++test('supplements store rejects an unknown unit and a non-positive dose', function () {
++    $response = $this->post(route('health.supplements.store'), [
++        'name' => 'Vitamin D3',
++        'dose' => 0,
++        'unit' => 'tablespoon',
++        'taken_at' => '2026-11-07T08:30',
++    ]);
++
++    $response->assertSessionHasErrors(['dose', 'unit']);
++    $this->assertDatabaseCount(app(Supplement::class)->getTable(), 0);
++});
++
++test('supplement edit works', function () {
++    $supplement = Supplement::factory()->create();
++
++    $response = $this->get(route('health.supplements.edit', ['supplement' => $supplement]));
++
++    $response->assertStatus(Response::HTTP_OK);
++});
++
++test('supplement update works', function () {
++    $supplement = Supplement::factory()->create();
++
++    $response = $this->put(route('health.supplements.update', ['supplement' => $supplement]), [
++        'name' => 'Creatine Monohydrate',
++        'dose' => 5,
++        'unit' => 'g',
++        'taken_at' => '2026-11-07T08:30',
++    ]);
++
++    $response->assertRedirect(route('health.supplements.edit', ['supplement' => $supplement]));
++    $this->assertDatabaseHas($supplement->getTable(), [
++        'id' => $supplement->id,
++        'name' => 'Creatine Monohydrate',
++        'dose' => 5,
++        'unit' => 'g',
++    ]);
++});
++
++test('supplement delete works', function () {
++    $supplement = Supplement::factory()->create();
++
++    $response = $this->delete(route('health.supplements.destroy', ['supplement' => $supplement]));
++
++    $response->assertRedirect(route('health.supplements.index'));
++    $this->assertSoftDeleted($supplement);
++});
++
++test('another user\'s supplement is not found', function () {
++    $this->actingAs(HealthUser::factory()->create());
++    $foreignSupplement = Supplement::factory()->create();
++    $this->actingAs($this->user);
++
++    $response = $this->get(route('health.supplements.edit', ['supplement' => $foreignSupplement]));
++
++    $response->assertNotFound();
++});
+diff --git a/packages/support/resources/js/layouts/AppLayout.vue b/packages/support/resources/js/layouts/AppLayout.vue
+index 6b8f568..fa214d8 100644
+--- a/packages/support/resources/js/layouts/AppLayout.vue
++++ b/packages/support/resources/js/layouts/AppLayout.vue
+@@ -87,6 +87,10 @@ const links = [
+                         },
+                     ],
+                 },
++                {
++                    label: 'Supplements',
++                    to: route('health.supplements.index', [], false),
++                },
+                 {
+                     label: 'Settings',
+                     to: route('health.settings.general', [], false),

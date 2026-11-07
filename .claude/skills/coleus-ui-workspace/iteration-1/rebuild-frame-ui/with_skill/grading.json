@@ -1,0 +1,55 @@
+{
+  "expectations": [
+    {
+      "text": "Every frame page renders inside a frame package layout (e.g. FrameLayout.vue wrapping AppLayout); no page imports AppLayout directly",
+      "passed": true,
+      "evidence": "FrameLayout.vue is the only file importing AppLayout; pages/frames/{Index,Create,Edit}.vue render FrameLayout"
+    },
+    {
+      "text": "The index page is a UiCard whose #header uses support card/Header with a \"New\" button linking to frame.create",
+      "passed": true,
+      "evidence": "TableCard uses support card/Header title=\"Frames\" with <UiButton icon=\"lucide-plus\">New</UiButton> linking to frame.create"
+    },
+    {
+      "text": "The frame list is a UiTable whose actions column uses support EditAction and DeleteAction",
+      "passed": true,
+      "evidence": "TableActions.vue uses support EditAction and DeleteAction"
+    },
+    {
+      "text": "The list card footer shows support MetaInformation and Pagination, fed by a paginated resource collection from the controller",
+      "passed": true,
+      "evidence": "TableCard footer has MetaInformation + Pagination; controller passes FrameResource::collection(Frames::frame()->index())"
+    },
+    {
+      "text": "Create and Edit are separate pages with cards titled \"New Frame\" and \"Update Frame\", each with an \"All Frames\" ghost button in the header",
+      "passed": true,
+      "evidence": "CreateCard \"New Frame\" and EditCard \"Update Frame\", each with an \"All Frames\" ghost button"
+    },
+    {
+      "text": "The create/edit form uses FormKit through support form/Form.vue with useForm from @formkit/inertia, and no Nuxt UI form inputs (UiFormField/UiInput/UiSwitch)",
+      "passed": true,
+      "evidence": "Create/Edit use support form/Form.vue with @formkit/inertia useForm; no UiFormField/UiInput/UiSwitch/UiCheckboxGroup added"
+    },
+    {
+      "text": "Store and update visits spread onSuccessToast and onErrorToast from support lib/inertia",
+      "passed": true,
+      "evidence": "onSuccessToast/onErrorToast spread into store, update, fetch, regenerate and delete visits"
+    },
+    {
+      "text": "Regenerating the kiosk token and deleting from the edit page both go through support ConfirmModal, in a separate card below the form",
+      "passed": true,
+      "evidence": "KioskCard (Regenerate) and DangerZoneCard (Delete) each use support ConfirmModal, below the edit card"
+    },
+    {
+      "text": "FrameController passes API resources (collection / resource) instead of ->only() arrays",
+      "passed": true,
+      "evidence": "Controller passes collection / resource / sources resources; no ->only() left"
+    }
+  ],
+  "summary": {
+    "passed": 9,
+    "failed": 0,
+    "total": 9,
+    "pass_rate": 1.0
+  }
+}

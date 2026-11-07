@@ -1,0 +1,395 @@
+{
+  "metadata": {
+    "skill_name": "coleus-ui",
+    "skill_path": "<path/to/skill>",
+    "executor_model": "<model-name>",
+    "analyzer_model": "<model-name>",
+    "timestamp": "2026-11-07T19:10:57Z",
+    "evals_run": [
+      "danger-zone-card",
+      "new-health-crud",
+      "rebuild-frame-ui"
+    ],
+    "runs_per_configuration": 1
+  },
+  "runs": [
+    {
+      "eval_id": "danger-zone-card",
+      "eval_name": "danger-zone-card",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 123.1,
+        "tokens": 83935,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The weight edit page gets a second UiCard below the edit card, with a support card/Header title",
+          "passed": true,
+          "evidence": "New ActionsCard.vue (UiCard + support Header title=\"Actions\") stacked under EditCard in pages/weights/Edit.vue"
+        },
+        {
+          "text": "Both the delete and the duplicate actions are confirmed through support ConfirmModal, not a bespoke UiModal",
+          "passed": true,
+          "evidence": "Both actions open support ConfirmModal; no UiModal"
+        },
+        {
+          "text": "The delete and duplicate visits spread onSuccessToast and onErrorToast from support lib/inertia",
+          "passed": true,
+          "evidence": "Duplicate uses STORE_SUCCESS, delete DELETE_SUCCESS, both with onErrorToast"
+        },
+        {
+          "text": "Duplicating is implemented on the backend (route, controller action, service method) and creates a new weight dated now",
+          "passed": true,
+          "evidence": "POST health.weights.duplicate route, DuplicateWeightController@store, WeightService::duplicate() dating now in user timezone"
+        },
+        {
+          "text": "The edit page still renders inside HealthLayout and the existing EditCard is kept",
+          "passed": true,
+          "evidence": "Edit page renders <HealthLayout class=\"flex flex-col gap-2\"> with EditCard and ActionsCard"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "new-health-crud",
+      "eval_name": "new-health-crud",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "total": 7,
+        "time_seconds": 303.9,
+        "tokens": 129216,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The Vue file set exists: pages/supplements/{Index,Create,Edit}.vue and components/supplements/{TableCard,Table,TableActions,CreateCard,EditCard,Create,Edit,Form}.vue plus supplement.ts",
+          "passed": true,
+          "evidence": "All 3 pages and 8 components plus supplement.ts present"
+        },
+        {
+          "text": "TableCard uses support card/Header with a \"New\" button, and a footer with MetaInformation and Pagination",
+          "passed": true,
+          "evidence": "TableCard: card/Header with New button; footer MetaInformation + Pagination"
+        },
+        {
+          "text": "Form.vue uses FormKit fields, with the unit select fed by an injected option list prop",
+          "passed": true,
+          "evidence": "Form.vue: FormKit fields; unit select :options=\"doseUnits?.data\" from inject(doseUnitsKey)"
+        },
+        {
+          "text": "Create.vue and Edit.vue use support form/Form.vue with @formkit/inertia useForm and onSuccessToast/onErrorToast",
+          "passed": true,
+          "evidence": "Create.vue/Edit.vue: support Form.vue, @formkit/inertia useForm, onSuccessToast/onErrorToast"
+        },
+        {
+          "text": "The controller renders supplements/Index with a collection prop and Create/Edit with a resource prop, and store redirects to the edit page",
+          "passed": true,
+          "evidence": "Index gets collection, Create/Edit get resource; store redirects to health.supplements.edit"
+        },
+        {
+          "text": "A Supplements link is added to the health sidebar navigation",
+          "passed": true,
+          "evidence": "Link added to support AppLayout.vue Health children (the visible sidebar) and to health Aside.vue"
+        },
+        {
+          "text": "No new file imports OptionCollection from the nonexistent @/types module",
+          "passed": true,
+          "evidence": "supplement.ts declares OptionCollection; no import from @/types"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "rebuild-frame-ui",
+      "eval_name": "rebuild-frame-ui",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 9,
+        "failed": 0,
+        "total": 9,
+        "time_seconds": 346.0,
+        "tokens": 120541,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Every frame page renders inside a frame package layout (e.g. FrameLayout.vue wrapping AppLayout); no page imports AppLayout directly",
+          "passed": true,
+          "evidence": "FrameLayout.vue is the only file importing AppLayout; pages/frames/{Index,Create,Edit}.vue render FrameLayout"
+        },
+        {
+          "text": "The index page is a UiCard whose #header uses support card/Header with a \"New\" button linking to frame.create",
+          "passed": true,
+          "evidence": "TableCard uses support card/Header title=\"Frames\" with <UiButton icon=\"lucide-plus\">New</UiButton> linking to frame.create"
+        },
+        {
+          "text": "The frame list is a UiTable whose actions column uses support EditAction and DeleteAction",
+          "passed": true,
+          "evidence": "TableActions.vue uses support EditAction and DeleteAction"
+        },
+        {
+          "text": "The list card footer shows support MetaInformation and Pagination, fed by a paginated resource collection from the controller",
+          "passed": true,
+          "evidence": "TableCard footer has MetaInformation + Pagination; controller passes FrameResource::collection(Frames::frame()->index())"
+        },
+        {
+          "text": "Create and Edit are separate pages with cards titled \"New Frame\" and \"Update Frame\", each with an \"All Frames\" ghost button in the header",
+          "passed": true,
+          "evidence": "CreateCard \"New Frame\" and EditCard \"Update Frame\", each with an \"All Frames\" ghost button"
+        },
+        {
+          "text": "The create/edit form uses FormKit through support form/Form.vue with useForm from @formkit/inertia, and no Nuxt UI form inputs (UiFormField/UiInput/UiSwitch)",
+          "passed": true,
+          "evidence": "Create/Edit use support form/Form.vue with @formkit/inertia useForm; no UiFormField/UiInput/UiSwitch/UiCheckboxGroup added"
+        },
+        {
+          "text": "Store and update visits spread onSuccessToast and onErrorToast from support lib/inertia",
+          "passed": true,
+          "evidence": "onSuccessToast/onErrorToast spread into store, update, fetch, regenerate and delete visits"
+        },
+        {
+          "text": "Regenerating the kiosk token and deleting from the edit page both go through support ConfirmModal, in a separate card below the form",
+          "passed": true,
+          "evidence": "KioskCard (Regenerate) and DangerZoneCard (Delete) each use support ConfirmModal, below the edit card"
+        },
+        {
+          "text": "FrameController passes API resources (collection / resource) instead of ->only() arrays",
+          "passed": true,
+          "evidence": "Controller passes collection / resource / sources resources; no ->only() left"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "danger-zone-card",
+      "eval_name": "danger-zone-card",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.8,
+        "passed": 4,
+        "failed": 1,
+        "total": 5,
+        "time_seconds": 132.8,
+        "tokens": 77348,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The weight edit page gets a second UiCard below the edit card, with a support card/Header title",
+          "passed": false,
+          "evidence": "No second card: the buttons (EditActions.vue) were put in the existing EditCard header next to the title"
+        },
+        {
+          "text": "Both the delete and the duplicate actions are confirmed through support ConfirmModal, not a bespoke UiModal",
+          "passed": true,
+          "evidence": "Both actions open support ConfirmModal"
+        },
+        {
+          "text": "The delete and duplicate visits spread onSuccessToast and onErrorToast from support lib/inertia",
+          "passed": true,
+          "evidence": "Both visits spread onSuccessToast/onErrorToast"
+        },
+        {
+          "text": "Duplicating is implemented on the backend (route, controller action, service method) and creates a new weight dated now",
+          "passed": true,
+          "evidence": "POST health.weights.duplicate route, WeightDuplicateController@store, WeightService::duplicateAsNow()"
+        },
+        {
+          "text": "The edit page still renders inside HealthLayout and the existing EditCard is kept",
+          "passed": true,
+          "evidence": "Edit page unchanged inside HealthLayout; EditCard kept"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "new-health-crud",
+      "eval_name": "new-health-crud",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.71,
+        "passed": 5,
+        "failed": 2,
+        "total": 7,
+        "time_seconds": 276.5,
+        "tokens": 122339,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The Vue file set exists: pages/supplements/{Index,Create,Edit}.vue and components/supplements/{TableCard,Table,TableActions,CreateCard,EditCard,Create,Edit,Form}.vue plus supplement.ts",
+          "passed": true,
+          "evidence": "All 3 pages and 8 components plus supplement.ts present"
+        },
+        {
+          "text": "TableCard uses support card/Header with a \"New\" button, and a footer with MetaInformation and Pagination",
+          "passed": true,
+          "evidence": "TableCard: card/Header with New button; footer MetaInformation + Pagination"
+        },
+        {
+          "text": "Form.vue uses FormKit fields, with the unit select fed by an injected option list prop",
+          "passed": true,
+          "evidence": "Form.vue: FormKit fields; unit select fed by inject(doseUnitsKey)"
+        },
+        {
+          "text": "Create.vue and Edit.vue use support form/Form.vue with @formkit/inertia useForm and onSuccessToast/onErrorToast",
+          "passed": true,
+          "evidence": "Create.vue/Edit.vue: support Form.vue, @formkit/inertia, toasts"
+        },
+        {
+          "text": "The controller renders supplements/Index with a collection prop and Create/Edit with a resource prop, and store redirects to the edit page",
+          "passed": true,
+          "evidence": "Index collection, Create/Edit resource; store redirects to edit"
+        },
+        {
+          "text": "A Supplements link is added to the health sidebar navigation",
+          "passed": false,
+          "evidence": "Link only added to health components/Aside.vue, which no page renders; the visible Health menu in support AppLayout.vue is unchanged"
+        },
+        {
+          "text": "No new file imports OptionCollection from the nonexistent @/types module",
+          "passed": false,
+          "evidence": "Four new files import { OptionCollection } from '@/types', a module that doesn't exist"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": "rebuild-frame-ui",
+      "eval_name": "rebuild-frame-ui",
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.89,
+        "passed": 8,
+        "failed": 1,
+        "total": 9,
+        "time_seconds": 338.2,
+        "tokens": 129236,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Every frame page renders inside a frame package layout (e.g. FrameLayout.vue wrapping AppLayout); no page imports AppLayout directly",
+          "passed": true,
+          "evidence": "FrameLayout.vue wraps AppLayout; pages/frames/* render FrameLayout"
+        },
+        {
+          "text": "The index page is a UiCard whose #header uses support card/Header with a \"New\" button linking to frame.create",
+          "passed": true,
+          "evidence": "TableCard uses support card/Header title=\"Frames\" with New button to frame.create"
+        },
+        {
+          "text": "The frame list is a UiTable whose actions column uses support EditAction and DeleteAction",
+          "passed": true,
+          "evidence": "TableActions.vue uses support EditAction and DeleteAction"
+        },
+        {
+          "text": "The list card footer shows support MetaInformation and Pagination, fed by a paginated resource collection from the controller",
+          "passed": true,
+          "evidence": "TableCard footer has MetaInformation + Pagination over paginated FrameService::index()"
+        },
+        {
+          "text": "Create and Edit are separate pages with cards titled \"New Frame\" and \"Update Frame\", each with an \"All Frames\" ghost button in the header",
+          "passed": true,
+          "evidence": "\"New Frame\" / \"Update Frame\" cards with \"All Frames\" buttons"
+        },
+        {
+          "text": "The create/edit form uses FormKit through support form/Form.vue with useForm from @formkit/inertia, and no Nuxt UI form inputs (UiFormField/UiInput/UiSwitch)",
+          "passed": true,
+          "evidence": "Forms use support Form.vue + @formkit/inertia; the only UiInput is the read-only kiosk URL display, not a form field"
+        },
+        {
+          "text": "Store and update visits spread onSuccessToast and onErrorToast from support lib/inertia",
+          "passed": true,
+          "evidence": "Toasts spread into the writes"
+        },
+        {
+          "text": "Regenerating the kiosk token and deleting from the edit page both go through support ConfirmModal, in a separate card below the form",
+          "passed": false,
+          "evidence": "Only Regenerate uses ConfirmModal; delete was removed from the edit page (moved to the row DeleteAction), so there is no confirmed delete from the edit page"
+        },
+        {
+          "text": "FrameController passes API resources (collection / resource) instead of ->only() arrays",
+          "passed": true,
+          "evidence": "Controller passes FrameResource collection/resource; no ->only() left"
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 257.6667,
+        "stddev": 118.424,
+        "min": 123.1,
+        "max": 346.0
+      },
+      "tokens": {
+        "mean": 111230.6667,
+        "stddev": 24033.3928,
+        "min": 83935,
+        "max": 129216
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.8,
+        "stddev": 0.09,
+        "min": 0.71,
+        "max": 0.89
+      },
+      "time_seconds": {
+        "mean": 249.1667,
+        "stddev": 105.3927,
+        "min": 132.8,
+        "max": 338.2
+      },
+      "tokens": {
+        "mean": 109641.0,
+        "stddev": 28178.3701,
+        "min": 77348,
+        "max": 129236
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.20",
+      "time_seconds": "+8.5",
+      "tokens": "+1590"
+    }
+  },
+  "notes": [
+    "17 of 21 checks pass with and without the skill: the runs without the skill read health and copied its structure on their own, so most checks only confirm the overall pattern, not the skill.",
+    "All 4 differences are edge decisions health doesn't make obvious: putting extra actions in their own card, keeping a confirmed delete on the edit page, the visible sidebar living in support AppLayout.vue (not health's unused Aside.vue), and not copying the broken '@/types' import.",
+    "Time and tokens are roughly equal (+3% time, +1% tokens): the skill costs one extra read but saves exploring health.",
+    "Skill gap the with-skill supplements run found: SKILL.md doesn't say where package navigation lives (support AppLayout.vue); add it.",
+    "One run per configuration, so the stddev reflects case differences, not run-to-run variance."
+  ]
+}
