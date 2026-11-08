@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
+    Queue::fake();
     $this->withoutVite();
     $this->user = User::factory()->create();
     $this->actingAs($this->user);
@@ -196,6 +197,32 @@ it('edits and updates a frame without exposing the token', function () {
         ->and($frame->only('display_width', 'display_height'))->toBe(['display_width' => 1080, 'display_height' => 1920])
         ->and($frame->is_active)->toBeFalse()
         ->and($frame->token_hash)->toBe($tokenHash);
+});
+
+it('replaces the artworks when a setting that picks them changes', function (array $change) {
+    $frame = Frame::factory()->create(['sources' => ['aic'], 'search_query' => 'monet']);
+    $newest = FrameArtwork::factory()->for($frame)->count(2)->create()->last();
+
+    $this->put(route('frame.update', ['frame' => $frame]), frameFormData(['sources' => ['aic'], 'search_query' => 'monet', ...$change]));
+
+    Queue::assertPushed(FetchFrameArtworks::class, fn (FetchFrameArtworks $job) => $job->frame->is($frame) && $job->replaceUpTo === $newest->id);
+})->with([
+    'sources' => [['sources' => ['met']]],
+    'search' => [['search_query' => 'degas']],
+    'display width' => [['display_width' => 1080]],
+    'display height' => [['display_height' => 1920]],
+]);
+
+it('keeps the artworks when only how they are shown changes', function () {
+    $frame = Frame::factory()->create(['sources' => ['aic'], 'search_query' => 'monet']);
+    FrameArtwork::factory()->for($frame)->create();
+
+    $this->put(route('frame.update', ['frame' => $frame]), frameFormData([
+        'sources' => ['aic'], 'search_query' => 'monet', 'name' => 'Hallway', 'interval_seconds' => 30, 'rotation' => 90,
+        'inset_top' => 30, 'background_color' => '#ffffff', 'show_caption' => false, 'caption_position' => 'top-right', 'is_active' => false,
+    ]))->assertSessionHasNoErrors();
+
+    Queue::assertNothingPushed();
 });
 
 it('regenerates the token, invalidating the old kiosk URL', function () {

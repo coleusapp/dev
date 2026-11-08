@@ -188,6 +188,29 @@ it('skips artworks the frame already has', function () {
     Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/img-1/'));
 });
 
+it('replaces the older artworks and their files once a replacement stores a new one', function () {
+    $frame = Frame::factory()->create();
+    $disk = Storage::disk(config('frame.disk'));
+    $old = FrameArtwork::factory()->for($frame)->create(['path' => "frame/{$frame->id}/aic/90.jpg"]);
+    $disk->put($old->path, 'old');
+    fakeAic([aicArtwork(1)]);
+
+    FetchFrameArtworks::dispatchSync($frame, 20, $old->id);
+
+    expect($frame->artworks()->pluck('source_id')->all())->toBe([1]);
+    $disk->assertMissing($old->path);
+});
+
+it('keeps the older artworks when a replacement stores nothing new', function () {
+    $frame = Frame::factory()->create();
+    $old = FrameArtwork::factory()->for($frame)->create();
+    fakeAic([]);
+
+    FetchFrameArtworks::dispatchSync($frame, 20, $old->id);
+
+    expect($frame->artworks()->pluck('id')->all())->toBe([$old->id]);
+});
+
 it('skips results without an image id', function () {
     $frame = Frame::factory()->create();
     fakeAic([aicArtwork(1, ['image_id' => null])]);
@@ -309,6 +332,7 @@ it('is unique per frame', function () {
 
     expect($job)->toBeInstanceOf(ShouldBeUnique::class)
         ->and($job->uniqueId())->toBe((string) $frame->id)
+        ->and(new FetchFrameArtworks($frame, 20, 5)->uniqueId())->toBe("{$frame->id}-replace")
         ->and($job->timeout)->toBeGreaterThan(0);
 });
 
