@@ -18,7 +18,7 @@ beforeEach(function () {
 
 function frameFormData(array $overrides = []): array
 {
-    return ['name' => 'Living room', 'search_query' => 'monet', 'sources' => ['aic', 'met'], 'interval_seconds' => 120, 'is_active' => true, ...$overrides];
+    return ['name' => 'Living room', 'search_query' => 'monet', 'sources' => ['aic', 'met'], 'interval_seconds' => 120, 'display_width' => 1920, 'display_height' => 1080, 'rotation' => 0, 'inset_top' => 0, 'inset_right' => 0, 'inset_bottom' => 0, 'inset_left' => 0, 'background_color' => '#000000', 'show_caption' => true, 'is_active' => true, ...$overrides];
 }
 
 function kioskTokenFrom(string $kioskUrl): string
@@ -110,6 +110,29 @@ it('stores an empty search as null', function () {
     expect(Frame::query()->sole()->search_query)->toBeNull();
 });
 
+it('saves a missing or empty display size as the configured default', function () {
+    config(['frame.display' => ['width' => 1280, 'height' => 800]]);
+    $data = frameFormData(['display_width' => null]);
+    unset($data['display_height']);
+
+    $this->post(route('frame.store'), $data)->assertSessionHasNoErrors();
+
+    expect(Frame::query()->sole()->only('display_width', 'display_height'))->toBe(['display_width' => 1280, 'display_height' => 800]);
+});
+
+it('saves missing or empty insets and rotation as zero and a missing background as black and a missing caption as shown', function () {
+    $data = frameFormData(['inset_top' => null, 'inset_right' => null, 'rotation' => null]);
+    unset($data['inset_bottom'], $data['inset_left'], $data['background_color'], $data['show_caption']);
+
+    $this->post(route('frame.store'), $data)->assertSessionHasNoErrors();
+
+    $frame = Frame::query()->sole();
+    expect([$frame->inset_top, $frame->inset_right, $frame->inset_bottom, $frame->inset_left])->toBe([0, 0, 0, 0])
+        ->and($frame->background_color)->toBe('#000000')
+        ->and($frame->rotation)->toBe(0)
+        ->and($frame->show_caption)->toBeTrue();
+});
+
 it('validates the frame', function (array $data, string $error) {
     $this->post(route('frame.store'), frameFormData($data))->assertSessionHasErrors($error);
 
@@ -121,6 +144,16 @@ it('validates the frame', function (array $data, string $error) {
     'interval too short' => [['interval_seconds' => 9], 'interval_seconds'],
     'interval too long' => [['interval_seconds' => 86_401], 'interval_seconds'],
     'interval not a number' => [['interval_seconds' => 'soon'], 'interval_seconds'],
+    'display too narrow' => [['display_width' => 319], 'display_width'],
+    'display too tall' => [['display_height' => 7681], 'display_height'],
+    'display not an integer' => [['display_width' => 'wide'], 'display_width'],
+    'unknown rotation' => [['rotation' => 45], 'rotation'],
+    'negative inset' => [['inset_top' => -1], 'inset_top'],
+    'inset too large' => [['inset_right' => 1001], 'inset_right'],
+    'inset not an integer' => [['inset_bottom' => 1.5], 'inset_bottom'],
+    'caption not boolean' => [['show_caption' => 'maybe'], 'show_caption'],
+    'background not a hex colour' => [['background_color' => 'red'], 'background_color'],
+    'background too short' => [['background_color' => '#fff'], 'background_color'],
     'active not boolean' => [['is_active' => 'maybe'], 'is_active'],
     'missing sources' => [['sources' => null], 'sources'],
     'no sources' => [['sources' => []], 'sources'],
@@ -144,12 +177,17 @@ it('edits and updates a frame without exposing the token', function () {
             ->where('kiosk_url', null));
 
     $this->from(route('frame.edit', ['frame' => $frame]))
-        ->put(route('frame.update', ['frame' => $frame]), frameFormData(['name' => 'Hallway', 'sources' => ['cleveland'], 'is_active' => false]))
+        ->put(route('frame.update', ['frame' => $frame]), frameFormData(['name' => 'Hallway', 'sources' => ['cleveland'], 'display_width' => 1080, 'display_height' => 1920, 'rotation' => 270, 'inset_top' => 30, 'inset_right' => 20, 'inset_bottom' => 40, 'inset_left' => 10, 'background_color' => '#F4F1EA', 'show_caption' => false, 'is_active' => false]))
         ->assertRedirect(route('frame.edit', ['frame' => $frame]));
 
     $frame->refresh();
     expect($frame->name)->toBe('Hallway')
         ->and($frame->sources)->toBe(['cleveland'])
+        ->and([$frame->inset_top, $frame->inset_right, $frame->inset_bottom, $frame->inset_left])->toBe([30, 20, 40, 10])
+        ->and($frame->background_color)->toBe('#f4f1ea')
+        ->and($frame->rotation)->toBe(270)
+        ->and($frame->show_caption)->toBeFalse()
+        ->and($frame->only('display_width', 'display_height'))->toBe(['display_width' => 1080, 'display_height' => 1920])
         ->and($frame->is_active)->toBeFalse()
         ->and($frame->token_hash)->toBe($tokenHash);
 });

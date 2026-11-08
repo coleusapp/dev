@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
 
 it('creates the frames and artworks tables', function () {
     expect(Schema::getColumnListing(app(Frame::class)->getTable()))->toEqualCanonicalizing([
-        'id', 'name', 'token_hash', 'search_query', 'sources', 'interval_seconds', 'is_active', 'created_at', 'updated_at',
+        'id', 'name', 'token_hash', 'search_query', 'sources', 'interval_seconds', 'display_width', 'display_height', 'rotation', 'inset_top', 'inset_right', 'inset_bottom', 'inset_left', 'background_color', 'show_caption', 'is_active', 'created_at', 'updated_at',
     ])->and(Schema::getColumnListing(app(FrameArtwork::class)->getTable()))->toEqualCanonicalizing([
         'id', 'frame_id', 'source', 'source_id', 'title', 'artist_display', 'date_display', 'path', 'last_shown_at', 'created_at', 'updated_at',
     ]);
@@ -27,6 +27,15 @@ it('defaults to a 60 second interval and active', function () {
     $frame = Frame::factory()->create()->refresh();
 
     expect($frame->interval_seconds)->toBe(60)->and($frame->is_active)->toBeTrue();
+});
+
+it('defaults every inset and the rotation to zero and the background to black, with the caption shown', function () {
+    $frame = Frame::factory()->create()->refresh();
+
+    expect([$frame->inset_top, $frame->inset_right, $frame->inset_bottom, $frame->inset_left])->toBe([0, 0, 0, 0])
+        ->and($frame->background_color)->toBe('#000000')
+        ->and($frame->rotation)->toBe(0)
+        ->and($frame->show_caption)->toBeTrue();
 });
 
 it('allows an artwork only once per frame and source', function () {

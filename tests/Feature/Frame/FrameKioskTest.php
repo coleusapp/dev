@@ -9,13 +9,18 @@ use Illuminate\Support\Facades\Storage;
 beforeEach(function () {
     Storage::fake(config('frame.disk'));
     $this->token = Frames::kiosk()->generateToken();
-    $this->frame = Frame::factory()->withToken($this->token)->create(['interval_seconds' => 90]);
+    $this->frame = Frame::factory()->withToken($this->token)->create([
+        'interval_seconds' => 90, 'inset_top' => 30, 'inset_right' => 20, 'inset_bottom' => 40, 'inset_left' => 10, 'background_color' => '#f4f1ea', 'rotation' => 90,
+    ]);
 });
 
 it('serves the kiosk page for a valid token with private headers and no session', function () {
     $response = $this->get(route('frame.kiosk.show', ['token' => $this->token]))
         ->assertOk()
         ->assertSee(route('frame.kiosk.next', ['token' => $this->token], false), false)
+        ->assertSee('<body style="background: #f4f1ea;">', false)
+        ->assertSee('<div id="screen" class="rotation-90">', false)
+        ->assertSee('<div id="stage" style="top: 30px; right: 20px; bottom: 40px; left: 10px;">', false)
         ->assertHeader('Referrer-Policy', 'no-referrer')
         ->assertHeader('X-Robots-Tag', 'noindex, nofollow');
 
@@ -59,6 +64,10 @@ it('returns the next artwork and marks it shown', function () {
             'artist' => 'Claude Monet',
             'date' => '1906',
             'interval_seconds' => 90,
+            'inset' => ['top' => 30, 'right' => 20, 'bottom' => 40, 'left' => 10],
+            'background_color' => '#f4f1ea',
+            'rotation' => 90,
+            'show_caption' => true,
         ]);
 
     expect($artwork->refresh()->last_shown_at->equalTo(now()))->toBeTrue();

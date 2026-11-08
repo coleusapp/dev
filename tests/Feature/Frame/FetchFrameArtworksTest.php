@@ -119,6 +119,16 @@ it('stores resized artworks with their metadata', function () {
     Sleep::assertSleptTimes(2);
 });
 
+it('fits artworks into the frame display size', function () {
+    $frame = Frame::factory()->create(['display_width' => 600, 'display_height' => 600]);
+    fakeAic([aicArtwork(1)], ['img-1' => frameJpeg(1000, 3000)]);
+
+    FetchFrameArtworks::dispatchSync($frame);
+
+    $size = getimagesizefromstring(Storage::disk(config('frame.disk'))->get("frame/{$frame->id}/aic/1.jpg"));
+    expect([$size[0], $size[1]])->toBe([200, 600]);
+});
+
 it('never upscales small images', function () {
     $frame = Frame::factory()->create();
     fakeAic([aicArtwork(1)], ['img-1' => frameJpeg(800, 600)]);
