@@ -1,5 +1,6 @@
 <?php
 
+use Coleus\Frame\Enums\CaptionPosition;
 use Coleus\Frame\Facades\Frames;
 use Coleus\Frame\Http\Controllers\FrameController;
 use Coleus\Frame\Jobs\FetchFrameArtworks;
@@ -18,7 +19,7 @@ beforeEach(function () {
 
 function frameFormData(array $overrides = []): array
 {
-    return ['name' => 'Living room', 'search_query' => 'monet', 'sources' => ['aic', 'met'], 'interval_seconds' => 120, 'display_width' => 1920, 'display_height' => 1080, 'rotation' => 0, 'inset_top' => 0, 'inset_right' => 0, 'inset_bottom' => 0, 'inset_left' => 0, 'background_color' => '#000000', 'show_caption' => true, 'is_active' => true, ...$overrides];
+    return ['name' => 'Living room', 'search_query' => 'monet', 'sources' => ['aic', 'met'], 'interval_seconds' => 120, 'display_width' => 1920, 'display_height' => 1080, 'rotation' => 0, 'inset_top' => 0, 'inset_right' => 0, 'inset_bottom' => 0, 'inset_left' => 0, 'background_color' => '#000000', 'show_caption' => true, 'caption_position' => 'bottom-left', 'is_active' => true, ...$overrides];
 }
 
 function kioskTokenFrom(string $kioskUrl): string
@@ -122,9 +123,9 @@ it('saves a missing or empty display size as the configured default', function (
     expect(Frame::query()->sole()->only('display_width', 'display_height'))->toBe(['display_width' => 1280, 'display_height' => 800]);
 });
 
-it('saves missing or empty insets and rotation as zero and a missing background as black and a missing caption as shown', function () {
+it('saves missing or empty insets and rotation as zero and a missing background as black and a missing caption as shown bottom left', function () {
     $data = frameFormData(['inset_top' => null, 'inset_right' => null, 'rotation' => null]);
-    unset($data['inset_bottom'], $data['inset_left'], $data['background_color'], $data['show_caption']);
+    unset($data['inset_bottom'], $data['inset_left'], $data['background_color'], $data['show_caption'], $data['caption_position']);
 
     $this->post(route('frame.store'), $data)->assertSessionHasNoErrors();
 
@@ -132,7 +133,8 @@ it('saves missing or empty insets and rotation as zero and a missing background 
     expect([$frame->inset_top, $frame->inset_right, $frame->inset_bottom, $frame->inset_left])->toBe([0, 0, 0, 0])
         ->and($frame->background_color)->toBe('#000000')
         ->and($frame->rotation)->toBe(0)
-        ->and($frame->show_caption)->toBeTrue();
+        ->and($frame->show_caption)->toBeTrue()
+        ->and($frame->caption_position)->toBe(CaptionPosition::BottomLeft);
 });
 
 it('validates the frame', function (array $data, string $error) {
@@ -153,6 +155,7 @@ it('validates the frame', function (array $data, string $error) {
     'negative inset' => [['inset_top' => -1], 'inset_top'],
     'inset too large' => [['inset_right' => 1001], 'inset_right'],
     'inset not an integer' => [['inset_bottom' => 1.5], 'inset_bottom'],
+    'unknown caption position' => [['caption_position' => 'middle-center'], 'caption_position'],
     'caption not boolean' => [['show_caption' => 'maybe'], 'show_caption'],
     'background not a hex colour' => [['background_color' => 'red'], 'background_color'],
     'background too short' => [['background_color' => '#fff'], 'background_color'],
@@ -179,7 +182,7 @@ it('edits and updates a frame without exposing the token', function () {
             ->where('kiosk_url', null));
 
     $this->from(route('frame.edit', ['frame' => $frame]))
-        ->put(route('frame.update', ['frame' => $frame]), frameFormData(['name' => 'Hallway', 'sources' => ['cleveland'], 'display_width' => 1080, 'display_height' => 1920, 'rotation' => 270, 'inset_top' => 30, 'inset_right' => 20, 'inset_bottom' => 40, 'inset_left' => 10, 'background_color' => '#F4F1EA', 'show_caption' => false, 'is_active' => false]))
+        ->put(route('frame.update', ['frame' => $frame]), frameFormData(['name' => 'Hallway', 'sources' => ['cleveland'], 'display_width' => 1080, 'display_height' => 1920, 'rotation' => 270, 'inset_top' => 30, 'inset_right' => 20, 'inset_bottom' => 40, 'inset_left' => 10, 'background_color' => '#F4F1EA', 'show_caption' => false, 'caption_position' => 'top-right', 'is_active' => false]))
         ->assertRedirect(route('frame.edit', ['frame' => $frame]));
 
     $frame->refresh();
@@ -189,6 +192,7 @@ it('edits and updates a frame without exposing the token', function () {
         ->and($frame->background_color)->toBe('#f4f1ea')
         ->and($frame->rotation)->toBe(270)
         ->and($frame->show_caption)->toBeFalse()
+        ->and($frame->caption_position)->toBe(CaptionPosition::TopRight)
         ->and($frame->only('display_width', 'display_height'))->toBe(['display_width' => 1080, 'display_height' => 1920])
         ->and($frame->is_active)->toBeFalse()
         ->and($frame->token_hash)->toBe($tokenHash);

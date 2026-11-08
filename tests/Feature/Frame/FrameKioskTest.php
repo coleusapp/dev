@@ -68,6 +68,7 @@ it('returns the next artwork and marks it shown', function () {
             'background_color' => '#f4f1ea',
             'rotation' => 90,
             'show_caption' => true,
+            'caption_position' => 'bottom-left',
         ]);
 
     expect($artwork->refresh()->last_shown_at->equalTo(now()))->toBeTrue();
