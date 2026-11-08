@@ -66,13 +66,14 @@ it('shows the create form with every configured source to choose from and all of
         ->assertInertia(fn (Assert $page) => $page
             ->component('frames/Create', false)
             ->where('resource.data.id', null)
-            ->where('resource.data.sources', ['aic', 'met', 'cleveland'])
+            ->where('resource.data.sources', ['aic', 'met', 'cleveland', 'smk'])
             ->where('resource.data.interval_seconds', 60)
             ->where('resource.data.is_active', true)
             ->where('sources.data', [
                 ['label' => 'Art Institute of Chicago', 'value' => 'aic'],
                 ['label' => 'The Metropolitan Museum of Art', 'value' => 'met'],
                 ['label' => 'Cleveland Museum of Art', 'value' => 'cleveland'],
+                ['label' => 'SMK – National Gallery of Denmark', 'value' => 'smk'],
             ]));
 });
 
@@ -172,7 +173,7 @@ it('edits and updates a frame without exposing the token', function () {
             ->component('frames/Edit', false)
             ->where('resource.data.id', $frame->id)
             ->where('resource.data.sources', ['aic'])
-            ->has('sources.data', 3)
+            ->has('sources.data', 4)
             ->missing('resource.data.token_hash')
             ->where('kiosk_url', null));
 
